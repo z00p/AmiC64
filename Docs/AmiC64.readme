@@ -1,0 +1,60 @@
+Short:        Commodore 64 emulator (VICE 3.10), beta
+Author:       the VICE team, krabobmkd (KVICE), z00p
+Uploader:     z00p
+Type:         misc/emu
+Version:      1.0 beta
+Architecture: m68k-amigaos >= 3.1.0
+Requires:     PiStorm/Emu68 or similar, AGA or RTG, C64 ROMs
+Distribution: Aminet
+
+AmiC64 is a Commodore 64 emulator for AGA and RTG Amigas. It is VICE
+3.10's x64, by way of krabobmkd's KVICE, with an Amiga front end: a
+menu, AGA and RTG screens, Paula or AHI sound and joystick pads. This is
+its first release, a beta.
+
+What's in it
+------------
+- C64 and C64C, PAL and NTSC, with an optional RAM expansion (REU).
+- A quick virtual drive, or a whole True 1541 for fast loaders and
+  copy-protected disks.
+- Disks (.d64, .g64), tapes (.tap, .t64), cartridges (.crt) and programs
+  (.prg). Multi-disk games and two-sided tapes swap with Amiga+F5/F6.
+- reSID sound (High quality at twice the rate, or Fast), 6581 or 8580,
+  Paula 8-bit or 14-bit, or AHI.
+- AGA with the C64's whole border; RTG on an 8-bit screen with seven
+  scanline settings. On RTG at 1080p or 720p the menu opens big.
+- Four save states a game, two joysticks, CD32 and USB pads, keyboard as
+  joystick and a key map editor.
+- PAL or NTSC picked per game from your own copy of GameBase64.
+- Disk images are read into RAM in one go, so games start quickly even
+  from a network share.
+
+What it needs
+-------------
+A lot of CPU power: the C64's chips all work in step a million times a
+second, and the 1541 is a computer of its own. A PiStorm (Emu68), or
+WinUAE with its JIT, runs games at full speed. A very fast 68060 is the
+least, with slowdowns. 68030s and most 68040 cards are too slow.
+AGA, or an RTG card with a 256-colour mode. AmigaOS 3.1 or later.
+It has been tested on an A1200 with a PiStorm32 CM4.
+
+The C64's ROMs aren't included (they're Commodore's). ReadMe.txt lists
+the files, their names and checksums.
+
+Known issues
+------------
+- True 1541: loading runs at about 90% speed on a PiStorm A1200.
+- No .nib disk images: convert them to .g64.
+- Starting straight from an SMB network share reset an A1200 once.
+
+Source and licence
+------------------
+GPL-2.0, as VICE. The source is at https://github.com/z00p/amic64, where
+problems can be reported too.
+
+Credits
+-------
+VICE: the VICE team (www.vice-emu.org), with reSID by Dag Lem. KVICE:
+krabobmkd. The first Amiga VICE: AmiDog. The Amiga side comes from
+Arnold for Amiga; CD32 pad reading the FAmiga way (Afrotechmods). rtgfw
+(MIT).

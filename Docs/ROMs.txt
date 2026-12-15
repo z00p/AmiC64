@@ -1,0 +1,36 @@
+AmiC64: the ROMs
+
+AmiC64 needs the C64's own ROMs, which are Commodore's and can't come with it. Put them in
+these drawers next to the AmiC64 program, with exactly these names:
+
+  C64/kernal-901227-03.bin                    8192 bytes   the KERNAL (needed)
+  C64/basic-901226-01.bin                     8192 bytes   BASIC V2 (needed)
+  C64/chargen-901225-01.bin                   4096 bytes   the characters (needed)
+  DRIVES/dos1541ii-251968-03.bin             16384 bytes   1541-II drive (for True 1541)
+  DRIVES/dos1541-325302-01+901229-05.bin     16384 bytes   1541 drive (instead of the 1541-II)
+
+The virtual drive (the quick one, and the default) needs only the three C64 ROMs. Games with
+fast loaders or copy protection want the True 1541, which needs one of the two drive ROMs.
+
+The same ROMs turn up under other names (kernal.rom, 901227-03.u4, basic, chargen and so
+on). Whatever they're called, the right ones have these checksums; rename them to the names
+above.
+
+  File                                   CRC32     SHA-1
+  kernal-901227-03.bin                   dbe3e7c7  1d503e56df85a62fee696e7618dc5b4e781df1bb
+  basic-901226-01.bin                    f833d117  79015323128650c742a3694c9429aa91f355905e
+  chargen-901225-01.bin                  ec4272ee  adc7c31e18c7c7413d54802ef2f4193da14711aa
+  dos1541ii-251968-03.bin                899fa3c5  d3b78c3dbac55f5199f33f3fe0036439811f7fb3
+  dos1541-325302-01+901229-05.bin        57224cde  ab16f56989b27d89babe5f89c5a8cb3da71a82f0
+
+  MD5
+  kernal-901227-03.bin                   39065497630802346bce17963f13c092
+  basic-901226-01.bin                    57af4ae21d4b705c2991d98ed5c1f7b8
+  chargen-901225-01.bin                  12a4202f5331d45af846af6c58fba946
+  dos1541ii-251968-03.bin                ada295382a1f2df772a7e5c5c6f34215
+  dos1541-325302-01+901229-05.bin        a0ce8439d1b8dcf2e1430461f7233a72
+
+Where to look: C64 Forever (Cloanto) has them with a licence, and they're in a desktop VICE's
+C64 and DRIVES folders. On a PC, 7-Zip's right-click CRC SHA menu shows the CRC32 and SHA-1
+of a file. Other versions (an older KERNAL, JiffyDOS, a C64C's chargen) aren't what AmiC64
+looks for, and it says so at the start if one is missing or the wrong size.

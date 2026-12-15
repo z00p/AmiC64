@@ -1,0 +1,10 @@
+# AmiC64 phase 2: CMake toolchain for bebbo's m68k-amigaos-gcc 6.5 in /opt/amiga
+set(CMAKE_SYSTEM_NAME Generic)
+set(CMAKE_SYSTEM_PROCESSOR m68k)
+set(AMIGA TRUE)
+set(CMAKE_C_COMPILER /opt/amiga/bin/m68k-amigaos-gcc)
+set(CMAKE_CXX_COMPILER /opt/amiga/bin/m68k-amigaos-g++)
+set(CMAKE_AR /opt/amiga/bin/m68k-amigaos-ar)
+set(CMAKE_RANLIB /opt/amiga/bin/m68k-amigaos-ranlib)
+set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+set(CMAKE_FIND_ROOT_PATH /opt/amiga/m68k-amigaos)

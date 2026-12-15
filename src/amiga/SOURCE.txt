@@ -1,0 +1,26 @@
+Arnold's Amiga layer, copied for AmiC64 on 14 Dec 2026 from z00p's Arnold port
+(github.com/z00p/arnold-amiga, branch "sound", commit 0f0b99891b8ad4f4f1040bdb1b18a5aefc191991),
+arnold/src/amiga. GPL-2.0-or-later (derived from Kevin Thacker's Arnold); rtgfw/ is MIT.
+
+AmiC64 changes so far: the user-visible names (log file AmiC64.log, screen title, requester
+title, audio interrupt names, the AHI test variable AmiC64AHI, the AGA error text).
+Used now: amiga_sys.c, amiga_audio.c, amiga_audrec.c, amiga_joy.c, screenshot.c, rtgfw/,
+and since 14 Dec 2026 the front end: amiga_menu.c, amiga_bigmenu.c, amiga_bigdata.c,
+amiga_logo.c and amiga_wb.c; since 15 Dec 2026 the key map editor (amiga_keymap.c,
+keymaplogic.c). Not used: host_amiga.c (reference only).
+
+Front-end changes (14 Dec 2026):
+- amiga_menu.c: C64 menus (Project, Options, Sound, Controls, Display), C64 models, Drive 8
+  (virtual or true 1541), SID quality and chip, Paula 14-bit, swap joystick ports; the CPC
+  key map presets and keyboard picture removed; the status line is drawn again after a
+  requester covers it; file requesters start in the last drawer used, else PROGDIR:Games.
+- amiga_sys.h: SysMenu gains truedrive, sidq, sidchip, paula14, swapports; the C64 models.
+- amiga_wb.c: C64 model names; the 060 rerun looks for AmiC64-060.
+- amiga_bigmenu.c: no big logo (the small one is scaled).
+- amiga_logo.c: AmiC64's own logo, made by tools/menu/make_logo.py.
+- keymaplogic.c: C64 key names (RUNSTOP, CBM, POUND, JOYUP, FIRE...) and C64 presets.
+- amiga_keymap.c: "C64 key" wording.
+- amiga_menu.c (part 3): Save state / Load state slots in Project; Key map presets and
+  Edit key map... (E) in Controls.
+- amiga_sys.c/.h, amiga_menu.c (15 Dec 2026): the drive light (Sys_SetLight, Sys_DriveLight,
+  pens 125/126) drawn by osd_compose in its copy of the frame; Display > Drive light.

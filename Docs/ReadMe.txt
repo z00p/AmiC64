@@ -1,0 +1,242 @@
+AmiC64 for Amiga 1.0 beta (15.12.2026)
+======================================
+Commodore 64 emulator for AGA and RTG Amigas, built on VICE 3.10.
+VICE (c) the VICE team; Amiga version by z00p. GPL-2.0 (see COPYING).
+
+Which icon to start
+  AGA      the AGA screen
+  RTG      the RTG screen of a graphics board (PiStorm's HDMI output,
+           Picasso96 or CyberGraphX boards)
+  AmiC64   the program itself, with its own settings
+  Each icon keeps its own settings: set them once in each and Save Prefs.
+  With no game given, the menu opens: pick a game and press Power ON.
+
+Before the first start: the ROMs
+  AmiC64 needs the C64's own ROMs, which are Commodore's and can't come with
+  it. Put them in the C64 and DRIVES drawers with exactly these names:
+
+    C64/kernal-901227-03.bin                    8192 bytes   needed
+    C64/basic-901226-01.bin                     8192 bytes   needed
+    C64/chargen-901225-01.bin                   4096 bytes   needed
+    DRIVES/dos1541ii-251968-03.bin             16384 bytes   for True 1541
+    DRIVES/dos1541-325302-01+901229-05.bin     16384 bytes   or this one
+
+  The quick virtual drive (the default) only needs the three C64 ROMs. Games
+  with fast loaders or copy protection want the True 1541, which needs one of
+  the two drive ROMs.
+
+  The same ROMs turn up under other names (kernal.rom, 901227-03.u4, basic,
+  chargen and so on). Whatever they're called, the right ones have these
+  checksums; rename them to the names above.
+
+    File                              CRC32     SHA-1
+    kernal-901227-03.bin              dbe3e7c7  1d503e56df85a62fee696e7618dc5b4e781df1bb
+    basic-901226-01.bin               f833d117  79015323128650c742a3694c9429aa91f355905e
+    chargen-901225-01.bin             ec4272ee  adc7c31e18c7c7413d54802ef2f4193da14711aa
+    dos1541ii-251968-03.bin           899fa3c5  d3b78c3dbac55f5199f33f3fe0036439811f7fb3
+    dos1541-325302-01+901229-05.bin   57224cde  ab16f56989b27d89babe5f89c5a8cb3da71a82f0
+
+    MD5
+    kernal-901227-03.bin              39065497630802346bce17963f13c092
+    basic-901226-01.bin               57af4ae21d4b705c2991d98ed5c1f7b8
+    chargen-901225-01.bin             12a4202f5331d45af846af6c58fba946
+    dos1541ii-251968-03.bin           ada295382a1f2df772a7e5c5c6f34215
+    dos1541-325302-01+901229-05.bin   a0ce8439d1b8dcf2e1430461f7233a72
+
+  Where to look: C64 Forever (Cloanto) has them with a licence, and they're in
+  a desktop VICE's C64 and DRIVES folders. On a PC, 7-Zip's right-click
+  CRC SHA menu shows a file's CRC32 and SHA-1. If one is missing or the wrong
+  size, AmiC64 says which at the start.
+
+Requirements
+  AmiC64 needs a lot of CPU power, because the C64 packs a lot into one
+  little box. The 6510, the VIC-II (which steals the
+  CPU's cycles as it draws), two CIAs and the SID all work in step, a
+  million times a second, and games lean on the exact timing between them.
+  The 1541 is a second computer, with its own 6502 and chips. AmiC64 keeps
+  all of that in step, plays the SID through reSID and, with True 1541,
+  runs the drive as well.
+  Best:     a PiStorm (Emu68), or an emulated Amiga such as WinUAE with its
+            JIT, or something similarly fast.
+  At least: a very fast 68060. Expect slowdowns there, more so with the
+            True 1541 or SID quality High.
+  Too slow: 68030 machines and most 68040 cards.
+  Screen: AGA, or an RTG card with an 8-bit (256 colour) mode. AmigaOS 3.1
+  or later. AHI is optional.
+  AmiC64 has been tested on an A1200 with a PiStorm32 CM4, where games run at
+  full speed. It hasn't been tested on a real 68060 yet.
+
+Games
+  Disks (.d64, .g64), tapes (.tap, .t64), cartridges (.crt) and programs
+  (.prg). Load them from the menu (Insert disk, Insert tape, Insert
+  cartridge, Load program) and press Power ON, or start one straight away:
+    From Workbench: give the game file an icon with AmiC64 as its default
+      tool and AGA or RTG as a ToolType, then double-click it.
+    From a Shell: AmiC64 RTG game.d64 (or AGA). MENU opens the menu first,
+      PREFS=file uses that settings file, NOSOUND starts silent.
+  Launchers (Lupa and the like): ONEGAME makes Help quit instead of opening
+  the menu.
+  If a game's file isn't there, the menu opens and says which.
+  The file requesters open where you last loaded that kind of file from. To
+  have them start in your games drawer, add a line such as
+    gamesdir=Work:C64
+  to the AGA or RTG file (plain text, in AmiC64's drawer). Cartridges then
+  start in its OneLoad64 drawer, if it has one.
+
+In the game
+  Help             the menu (Continue goes back to the game, Reset is the
+                   C64's reset button, Exit leaves AmiC64)
+  Esc              RUN/STOP
+  Tab              CTRL
+  Del              CLR/HOME
+  Backspace        DEL
+  Alt or Amiga     the C= key
+  F1 to F8         as on the C64
+  F9               fast-forward while held (no sound meanwhile)
+  Shift+F9         start and stop a sound recording
+  F10              RESTORE
+  Left Amiga+F1-F4 save state 1 to 4; Right Amiga+F1-F4 loads it back
+  Amiga+F5 / F6    the previous / next disk (or tape side) of a game
+
+The menu
+  Project   insert disks, tapes, cartridges and programs, swap disks, rewind
+            the tape, eject all, screenshot, save states, Save Prefs, Save
+            for game, Forget for game, Quit
+  Options   C64 model (C64 or C64C, PAL or NTSC), Drive 8 (Virtual or True
+            1541), RAM expansion, Write disks back, PAL/NTSC from
+            GameBase64, Import GameBase64
+  Sound     sound on/off, SID quality and chip, tone, Paula 14-bit, Paula or
+            AHI output and the AHI mode
+  Controls  keyboard as joystick, swap joystick ports, Pad 1 and Pad 2, USB
+            pads, key maps and the key map editor
+  Display   video mode, RTG mode, RTG scanlines, drive light
+  Save Prefs writes the settings to the icon's own file (AGA or RTG). Save
+  for game keeps them for that game only, in the Game Prefs drawer; Forget
+  for game deletes them again.
+
+  On a widescreen RTG mode the big menu fills the whole width. For the
+  old 4:3 layout, add the line menu=4:3 to the RTG settings file, or the
+  ToolType BIGMENU=4:3 to the icon.
+
+PAL or NTSC
+  Most European games are PAL and want a PAL C64. On an NTSC model some
+  of them run their music or screens slower, as they would on a real
+  NTSC C64 (Bubble Bobble's title and between-round music, for one). If a
+  game drags, try C64 (PAL) first.
+
+  AmiC64 can pick PAL or NTSC for you, game by game, from GameBase64, the
+  big C64 games database. AmiC64 doesn't come with it: it's free, but you
+  get your own copy.
+  1. Download "GB64 Database" (about 7 MB) from www.gb64.com, Downloads.
+  2. On a Windows PC, unpack it (7-Zip) and run the setup program inside;
+     it installs the database for GameBase's own front end. Copy
+     GBC_v19.mdb, the database, from the folder it installed to your
+     Amiga. (On Linux or a Mac, "innoextract" takes it out of the setup
+     program without running it.)
+  3. In AmiC64's menu: Options > Import GameBase64..., and pick that file.
+     It takes from a few seconds to a minute or two, and writes
+     GameBase64.db in AmiC64's drawer. You can delete the .mdb after.
+  From then on, Power ON looks the game up by its file name: an NTSC game
+  gets the NTSC C64, and every other game the PAL one (C64 or C64C as you
+  chose). That includes games GameBase64 says run on both, because the
+  copies around are nearly all PAL versions, and some of those break on
+  NTSC (IK+, for one). A short note on the picture says when it switched.
+  Games newer than the database, or with names it doesn't know, keep your
+  choice. Options > PAL/NTSC from GameBase64 turns it off, and Save for game
+  always wins.
+  GameBase64.db is made from GameBase64's data: it's for you, so please
+  don't pass it on (their licence).
+
+Drive 8
+  Virtual (fast loading) loads most games in seconds. True 1541 is a whole
+  1541 drive, as on the real machine: fast loaders and copy-protected disks
+  need it, and loading takes as long as it did on a C64 (minutes, for some).
+  Save for game can keep True 1541 for just the games that need it.
+  Write disks back saves changes (high scores, saved games) to the disk file.
+  AmiC64 reads the whole disk into RAM when it goes in the drive, which is
+  much quicker from a network drive. What a game writes goes back to the
+  file when you open the menu, eject the disk or quit.
+
+Games on more than one disk
+  Put all the disks in the same drawer and start the first one. AmiC64 spots
+  the others by their names ("Disk 1", "Side A", "disc2", "1 of 3", "game-a"
+  and so on). In the game, Amiga+F6 puts the next disk in the drive and
+  Amiga+F5 the one before; the disk number shows on screen. Project > Swap
+  disk lists them all. Save states remember which disk was in the drive.
+  Tapes work the same way: with no disk in the drive, a tape's sides
+  ("Side 1", "Side 2") are a set, and Amiga+F6 turns the tape over (at the
+  start of the side, with PLAY pressed).
+
+Tapes
+  A tape game loads by itself after Power ON, at the speed of a real
+  datasette: a few minutes for most. Hold F9 to fast-forward. Project >
+  Rewind tape winds it back to the start.
+
+RAM expansion
+  A few games need a RAM expansion (a Commodore REU), Sonic the Hedgehog for
+  one. Options > RAM expansion gives 512 KB or 16 MB from the next Power ON;
+  Save for game keeps it for that game only. Most games want none.
+
+Save states
+  Four slots a game, from the keys above or Project > Save state and Load
+  state. They go in the States drawer. A state keeps the whole C64 with its
+  disk or tape, mid-load included.
+
+Joystick and pads
+  The pad in Amiga port 2 is the C64's port 2, where most games want it.
+  Swap joystick ports (Amiga+J in the menu) puts it in the C64's port 1 for
+  the games that use that one. Pad 2 adds a second joystick in Amiga port 1
+  for two players (port 1 is then no longer the mouse). CD32 pads work;
+  try KTRL CD32+ if the buttons flicker.
+  Keyboard as joystick plays without a pad (cursor keys or the numeric pad).
+
+Key map
+  Controls > Key map has ready-made ones (Space as fire, Q A O P as a
+  joystick and so on). Controls > Edit key map... makes your own: press Add,
+  press the Amiga key, then pick the C64 key or joystick direction from the
+  list. Save for game keeps a key map with that game.
+
+Sound
+  SID quality: High (reSID at twice the rate, the default) sounds closest to
+  a real SID; Fast and FastSID use less of the CPU. SID chip: 6581 (the
+  C64's, which most games were written for) or 8580 (the C64C's). Paula
+  14-bit uses all four Paula channels for much less hiss. Sound tone: Bright,
+  Soft or Warm (like an A1200's filter).
+  AHI: Sound Output > AHI sends the sound through AHI instead of Paula, for
+  example to the PiStorm's HDMI. On the AGA screen you'll only hear it if the
+  AGA picture goes out over the PiStorm's HDMI too; AmiC64 warns about that.
+  AHI on AGA hasn't been tested much.
+
+Display
+  AGA: a full-width PAL screen with the C64's whole border. RTG: an 8-bit
+  screen, with the seven scanline settings (Display > RTG scanlines) and the
+  screen mode under Display > RTG mode. On a 1080p or 720p output the menu
+  opens big and sharp.
+  Drive light: a small red light in the bottom right corner while the True
+  1541 is working, and a green one while the tape motor runs. Handy for
+  games that load for minutes with a blank screen. Display > Drive light
+  turns it off.
+
+Known issues
+  True 1541     While the True 1541 is busy loading, a PiStorm A1200 runs a
+                little below full speed (around 90%), so loading takes a bit
+                longer than on a C64. Games run at full speed once loaded.
+  Disks         .nib disk images aren't supported (VICE can't read them);
+                convert them to .g64 first.
+  Network       Starting AmiC64 straight from a network share (SMB) once
+                reset an A1200; it hasn't happened since. Copying the drawer
+                to a local drive is safest.
+
+Credits
+  VICE        the VICE team (www.vice-emu.org), including reSID by Dag Lem
+  KVICE       krabobmkd: the Amiga build of VICE that AmiC64 starts from
+  AmiDog      the original Amiga port of VICE
+  Amiga side  display, sound, menu and pads from Arnold for Amiga (z00p);
+              CD32 pad reading the FAmiga way (Afrotechmods)
+  rtgfw       the RTG display framework (MIT, see LICENSE-rtgfw)
+
+Licence
+  GPL-2.0, as VICE (see COPYING). The source is on GitHub (z00p/amic64).
+
+History
+  1.0 beta (15.12.2026)  First release, a beta: see Known issues.

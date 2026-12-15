@@ -1,0 +1,26 @@
+# Commodore ROMs are copyrighted: never in git, the cloud or a release
+roms/
+*.rom
+*.bin
+kernal*
+basic*
+chargen*
+dos1541*
+d1541*
+# build output and test media
+build/
+obj-*/
+*.o
+*.d64
+*.g64
+*.t64
+*.tap
+*.crt
+*.prg
+*.lha
+*.zip
+testmedia/
+ext/
+winuae/wb/
+winuae/run/
+__pycache__/
