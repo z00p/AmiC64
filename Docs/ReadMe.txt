@@ -2,6 +2,8 @@ AmiC64 for Amiga 1.0 beta (15.12.2026)
 ======================================
 Commodore 64 emulator for AGA and RTG Amigas, built on VICE 3.10.
 VICE (c) the VICE team; Amiga version by z00p. GPL-2.0 (see COPYING).
+It needs a PiStorm with Emu68, or WinUAE with its JIT: a real 68060 is
+too slow.
 
 Which icon to start
   AGA      the AGA screen
@@ -56,15 +58,14 @@ Requirements
   The 1541 is a second computer, with its own 6502 and chips. AmiC64 keeps
   all of that in step, plays the SID through reSID and, with True 1541,
   runs the drive as well.
-  Best:     a PiStorm (Emu68), or an emulated Amiga such as WinUAE with its
-            JIT, or something similarly fast.
-  At least: a very fast 68060. Expect slowdowns there, more so with the
-            True 1541 or SID quality High.
-  Too slow: 68030 machines and most 68040 cards.
+  Needs:    a PiStorm with Emu68, or an emulated Amiga such as WinUAE with
+            its JIT.
+  Too slow: any real 68060, 68040 or 68030. Even a fast 68060 can't keep
+            up.
   Screen: AGA, or an RTG card with an 8-bit (256 colour) mode. AmigaOS 3.1
   or later. AHI is optional.
   AmiC64 has been tested on an A1200 with a PiStorm32 CM4, where games run at
-  full speed. It hasn't been tested on a real 68060 yet.
+  full speed (True 1541 loading a little under).
 
 Games
   Disks (.d64, .g64), tapes (.tap, .t64), cartridges (.crt) and programs
