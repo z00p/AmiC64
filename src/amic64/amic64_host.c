@@ -94,6 +94,13 @@ static int synth_shift = 0;                  /* cursor up/left, F2/F4/F6/F8: the
 static int real_lshift = 0;
 
 static unsigned long busy_t0 = 0, busy_sum = 0, busy_n = 0, busy_max = 0;   /* paced frames' work, us */
+static long busy_max_f = 0;                  /* the frame the worst one was */
+static unsigned long busy_over = 0;          /* frames whose work was over the 19.95 ms budget */
+#define BUSY_LONG_US 40000                   /* a long frame: twice the budget, logged at quit */
+#define BUSY_LONG_N 12
+static long busy_long_f[BUSY_LONG_N];
+static unsigned long busy_long_us[BUSY_LONG_N];
+static int busy_long_n = 0;
 
 static int rec_used = 0;                     /* a recording was made: save it at quit */
 
@@ -117,7 +124,13 @@ static void amic64_close(void)
     }
     amic64_trace("close: display closed");
     if (busy_n) {
+        int i;
+
         Sys_Log("speed: %lu paced frames, work avg %lu us, max %lu us (of %d)", busy_n, busy_sum / busy_n, busy_max, C64_FRAME_US);
+        Sys_Log("speed: %lu frames over %d us, the worst at frame %ld", busy_over, C64_FRAME_US, busy_max_f);
+        for (i = 0; i < busy_long_n; i++) {
+            Sys_Log("speed: long frame %ld: %lu us", busy_long_f[i], busy_long_us[i]);
+        }
     }
     if (aud_underruns || aud_overflows) {
         Sys_Log("sound: %lu short blocks, %lu overflows", aud_underruns, aud_overflows);
@@ -800,6 +813,7 @@ void vsyncarch_postsync(void)
         test_save = amic64_env("AMIC64_SAVEAT");   /* test: save state 1 at this frame */
         test_load = amic64_env("AMIC64_LOADAT");   /* test: load state 1 at this frame */
         test_ffwd = amic64_env("AMIC64_FFWDAT");   /* test: hold F9 (fast-forward) for 250 frames from this frame */
+        Sys_LightCheck = amic64_env("AMIC64_LIGHTCHECK") > 0;   /* test: the light copy checked each frame */
         if (GetVar((STRPTR)"AMIC64_KEYS", (STRPTR)test_keys, sizeof test_keys, 0) > 0) {
             test_kp = test_keys;
         }
@@ -857,6 +871,8 @@ void vsyncarch_postsync(void)
         if (disp_open && amic64_canvas != NULL && amic64_canvas->draw_buffer != NULL && (frame_no % 25) == 0) {
             draw_buffer_t *db = amic64_canvas->draw_buffer;
 
+            Sys_OsdResync();                 /* 24 frames went by unshown: VICE's changed lines are not all known */
+
             Sys_ShowFrame(db->draw_buffer + (size_t)org_y * db->draw_buffer_pitch + org_x, (int)db->draw_buffer_pitch);
         }
         frame_no++;
@@ -876,6 +892,14 @@ void vsyncarch_postsync(void)
         busy_t0 = 0;
         Sys_Log("warp off at frame %ld", frame_no);
         was_warp = 0;
+        {   /* in warp VICE drew frames that were not shown: the whole picture again, once */
+            int y;
+
+            for (y = 0; y < disp_h; y++) {
+                Sys_MarkLineDirty(y);
+            }
+            Sys_OsdResync();
+        }
         Sys_PacingRestart();
         pace_restart_in = 0;
     }
@@ -904,6 +928,14 @@ void vsyncarch_postsync(void)
             busy_n++;
             if (b > busy_max) {
                 busy_max = b;
+                busy_max_f = frame_no;
+            }
+            if (b > C64_FRAME_US) {
+                busy_over++;
+                if (b >= BUSY_LONG_US && busy_long_n < BUSY_LONG_N) {
+                    busy_long_f[busy_long_n] = frame_no;
+                    busy_long_us[busy_long_n++] = b;
+                }
             }
         }
     }

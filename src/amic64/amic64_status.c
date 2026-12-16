@@ -3,7 +3,8 @@
  * has no status bar, but it lights the drive light (Sys_SetLight, src/amiga/amiga_sys.c) from:
  *   ui_display_drive_led         drive 8's LED, every frame (drive_vsync_hook); only with the true
  *                                1541 (the virtual drive has no LED)
- *   ui_display_tape_motor_status the datasette motor
+ *   ui_display_tape_motor_status the datasette motor, while a tape is attached (ui_set_tape_status)
+ *   ui_display_drive_track       drive 8's track, drawn beside its light while lit (16 Dec 2026)
  * Everything else stays a no-op, as in the headless file.
  *
  * GPL-2.0-or-later, as VICE. */
@@ -27,16 +28,23 @@ void ui_display_volume(int vol) { (void)vol; }
 void ui_display_joyport(uint16_t *joyport) { (void)joyport; }
 void ui_display_tape_control_status(int port, int control) { (void)port; (void)control; }
 void ui_display_tape_counter(int port, int counter) { (void)port; (void)counter; }
+/* The tape light shows the datasette motor only while a tape is attached (16 Dec 2026): many games
+   switch the C64's motor line with no tape in (Bounder, Maniac Mansion), and a lit light costs a copy
+   of its rows every frame (osd_compose). */
+static int tape_in, tape_motor;
+
 void ui_set_tape_status(int port, int tape_status)
 {
-    (void)port;
-    if (!tape_status) Sys_SetLight(SYS_LIGHT_TAPE, 0);   /* no tape: no motor */
+    if (port != 0) return;
+    tape_in = tape_status != 0;
+    Sys_SetLight(SYS_LIGHT_TAPE, tape_in && tape_motor);
 }
 void ui_display_tape_current_image(int port, const char *image) { (void)port; (void)image; }
 void ui_display_drive_track(unsigned int drive_number, unsigned int drive_base,
                             unsigned int half_track_number, unsigned int drive_side)
 {
-    (void)drive_number; (void)drive_base; (void)half_track_number; (void)drive_side;
+    (void)drive_base; (void)drive_side;
+    if (drive_number == 0) Sys_SetTrack((int)half_track_number);   /* shown beside the lit drive light */
 }
 void ui_display_drive_current_image(unsigned int unit_number, unsigned int drive_number, const char *image)
 {
@@ -63,5 +71,7 @@ void ui_enable_drive_status(ui_drive_enable_t state, int *drive_led_color)
 
 void ui_display_tape_motor_status(int port, int motor)
 {
-    if (port == 0) Sys_SetLight(SYS_LIGHT_TAPE, motor != 0);
+    if (port != 0) return;
+    tape_motor = motor != 0;
+    Sys_SetLight(SYS_LIGHT_TAPE, tape_in && tape_motor);
 }

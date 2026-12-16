@@ -315,6 +315,9 @@ void Sys_OsdRelease(const char *text);
 #define SYS_LIGHT_PEN 126       /* red: the 1541's LED */
 #define SYS_TAPE_PEN 125        /* green: the tape motor */
 extern int Sys_DriveLight;
+void Sys_OsdResync(void);       /* frames went by unshown (warp): the light copy is redone whole */
+extern int Sys_LightCheck;      /* test: light always lit, its copy checked against the picture each frame */
+void Sys_SetTrack(int half_track);      /* drive 8's head (VICE half tracks), shown beside its lit light */
 void Sys_SetLight(int which, int on);
 void Sys_PacingRestart(void);             /* 1.5: the next Sys_WaitFrame restarts the schedule from now */
 void Sys_AudioSkip(const unsigned char *s16stereo, int samples);   /* 1.5: a block not played, through the DC filter only */

@@ -1,4 +1,4 @@
-AmiC64 for Amiga 1.0 beta (15.12.2026)
+AmiC64 for Amiga 1.1 beta (16.12.2026)
 ======================================
 Commodore 64 emulator for AGA and RTG Amigas, built on VICE 3.10.
 VICE (c) the VICE team; Amiga version by z00p. GPL-2.0 (see COPYING).
@@ -214,13 +214,13 @@ Display
   screen mode under Display > RTG mode. On a 1080p or 720p output the menu
   opens big and sharp.
   Drive light: a small red light in the bottom right corner while the True
-  1541 is working, and a green one while the tape motor runs. Handy for
-  games that load for minutes with a blank screen. Display > Drive light
-  turns it off.
+  1541 is working, with the track it's on beside it, and a green one while
+  the tape motor runs (only with a tape in). Handy for games that load for
+  minutes with a blank screen. Display > Drive light turns it off.
 
 Known issues
   True 1541     While the True 1541 is busy loading, a PiStorm A1200 runs a
-                little below full speed (around 90%), so loading takes a bit
+                little below full speed (around 95%), so loading takes a bit
                 longer than on a C64. Games run at full speed once loaded.
   Disks         .nib disk images aren't supported (VICE can't read them);
                 convert them to .g64 first.
@@ -240,4 +240,14 @@ Licence
   GPL-2.0, as VICE (see COPYING). The source is on GitHub (z00p/amic64).
 
 History
+  1.1 beta (16.12.2026)  Faster with games that work the C64's timers hard:
+                         Defender of the Crown and The Way of the Exploding
+                         Fist now run at full speed. Faster True 1541:
+                         loading nearer full speed, and games that keep the
+                         drive busy after loading (Bounder) now play at full
+                         speed. RTG picture no longer freezes while the game
+                         runs on. Track number beside the drive light.
+                         Keyboard focus comes back if another window takes
+                         it. Longer names fit in the menu. Joy keys shows the
+                         right keys.
   1.0 beta (15.12.2026)  First release, a beta: see Known issues.

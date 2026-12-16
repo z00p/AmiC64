@@ -122,7 +122,9 @@ static char wintitle[96];
 static const int skip_values[] = { 0, 1, 2, 3, 5 };
 static const char *skip_short[] = { "off", "1", "2", "3", "5" };
 static const char *refresh_short[] = { "all", "1/2", "1/3", "1/4" };
-static const char *joykey_short[] = { "off", "cursors", "QAOP", "cursors X" };
+/* AmiC64's keyboard joystick (amic64_host.c amic64_joykey): cursors + Right Alt, numeric pad 8 4 6 2 + 0,
+   cursors + Right Amiga */
+static const char *joykey_short[] = { "off", "cursors", "keypad", "cursors RA" };
 #ifndef NO_CD32KIT
 static const char *pad_short[] = { "normal", "CD32", "CD32+" };
 #define PAD_IX(m) ((m)->pad >= 0 && (m)->pad <= 2 ? (m)->pad : 0)
@@ -146,7 +148,7 @@ static STRPTR big_scan_labels[] = { (STRPTR)"Off", (STRPTR)"Hard 25%", (STRPTR)"
 static STRPTR big_skip_labels[] = { (STRPTR)"Off", (STRPTR)"Up to 1", (STRPTR)"Up to 2", (STRPTR)"Up to 3", (STRPTR)"Up to 5", NULL };
 static STRPTR big_refresh_labels[] = { (STRPTR)"Every frame", (STRPTR)"1 frame in 2", (STRPTR)"1 frame in 3", (STRPTR)"1 frame in 4", NULL };
 /* Joy keys in words (30 Nov 2026: the Control group is wider now) */
-static STRPTR big_joy_labels[] = { (STRPTR)"Off", (STRPTR)"Cursors + Z/X", (STRPTR)"QAOP + Space/M", (STRPTR)"Cursors + X/Z", NULL };
+static STRPTR big_joy_labels[] = { (STRPTR)"Off", (STRPTR)"Cursors+R Alt", (STRPTR)"Keypad+0", (STRPTR)"Cursors+R Amiga", NULL };
 #ifndef NO_RTGMODE
 /* the RTG play mode, as AmiPCEngine's Display gadget: the mode ("RTG 960x540" / "Automatic"), Pick mode..., Automatic */
 static STRPTR big_mode_labels[] = { (STRPTR)Sys_RtgModeText, (STRPTR)"Pick mode...", (STRPTR)"Automatic", NULL };
@@ -335,7 +337,7 @@ static void layout(void)
 #define BIG_LW 360                            /* the left column: x 12..372 */
 #define BIG_RX 380                            /* the right column: x 380..628 */
 #define BIG_RGX (BIG_RX + 8 + 10 * 8 + 6)     /* its cycle gadgets: right of "Scanlines:", to 620 */
-#define BIG_MGX (12 + 8 + 10 * 8 + 6)         /* the left column's gadgets: right of "Cartridge:" */
+#define BIG_MGX (12 + 8 + 8 * 8 + 6)          /* the left column's gadgets: right of "Drive 8:" */
 #define BIG_LX1 (12 + BIG_LW - 8)             /* where they end */
 #ifndef NO_RTGMODE
 #define BIG_SROWS 4                           /* Screen Options: Mode, Scanlines, Skip, Refresh */
@@ -590,10 +592,26 @@ static STRPTR media_short(int i)
 	strncpy(d, (char *)FilePart((STRPTR)media_path[i]), SYS_PATH - 1); d[SYS_PATH - 1] = 0;
 	dot = strrchr(d, '.');
 	if (dot && dot != d && strlen(dot) <= 5) *dot = 0;   /* .cpr .dsk .cdt .tzx ... */
-	if (n >= 4 && (int)strlen(d) > n) {   /* cut at the end, no space before the dots */
-		int k = n - 3;
+	if (n >= 4 && (int)strlen(d) > n) {   /* too long: drop the set number ("22 - ") and the year first */
+		char *y;
+		if (d[0] >= '0' && d[0] <= '9') {
+			char *q = d;
+			while (*q >= '0' && *q <= '9') q++;
+			if (q[0] == ' ' && q[1] == '-' && q[2] == ' ') memmove(d, q + 3, strlen(q + 3) + 1);
+		}
+		for (y = strstr(d, " ("); y; y = strstr(y + 1, " (")) {
+			if (y[2] >= '1' && y[2] <= '2' && y[3] >= '0' && y[3] <= '9' && y[4] >= '0' && y[4] <= '9'
+				&& y[5] >= '0' && y[5] <= '9' && y[6] == ')') { memmove(y, y + 7, strlen(y + 7) + 1); break; }
+		}
+	}
+	if (n >= 4 && (int)strlen(d) > n) {   /* cut, keeping a last "(Disk 2)" / "(Side B)"; no space before the dots */
+		char *t = strrchr(d, '(');
+		int tl = t && t[strlen(t) - 1] == ')' ? (int)strlen(t) : 0, k;
+		if (tl > 10 || n - 3 - tl < 6) tl = 0;
+		k = n - 3 - tl;
 		while (k > 1 && d[k - 1] == ' ') k--;
-		strcpy(d + k, "...");
+		if (tl) { memmove(d + k + 3, t, tl + 1); memcpy(d + k, "...", 3); }
+		else strcpy(d + k, "...");
 	}
 	return (STRPTR)d;
 }
@@ -663,7 +681,7 @@ static struct Gadget *big_cycle(struct Gadget *g, struct NewGadget *ng, int x, i
 static struct Gadget *big_media(struct Gadget *g, struct NewGadget *ng, int i, const char *value, int idstr, int idload, int ideject, int rew)
 {
 	int y = y_media + FH + 1 + i * big_lstep;
-	int xe = BIG_LX1 - 48, xl = xe - 4 - 64, xr = xl - 4 - 56;   /* Eject, Load..., Rewind from the right */
+	int xe = BIG_LX1 - 48, xl = xe - 4 - 44, xr = xl - 4 - 56;   /* Eject, Load, Rewind from the right */
 	ng->ng_LeftEdge = OX + BX(BIG_MGX); ng->ng_TopEdge = OY + BY(y); ng->ng_Width = BX((rew ? xr : xl) - 4 - BIG_MGX); ng->ng_Height = BY(GH);
 	ng->ng_GadgetText = NULL; ng->ng_GadgetID = idstr; ng->ng_Flags = 0;
 #ifndef NO_MEDIANAME
@@ -672,7 +690,7 @@ static struct Gadget *big_media(struct Gadget *g, struct NewGadget *ng, int i, c
 	g = gad[idstr] = CreateGadget(STRING_KIND, g, ng, GTST_String, (ULONG)value, GTST_MaxChars, SYS_PATH - 1, TAG_DONE);
 #endif
 	if (rew) g = button(g, ng, xr, y, 56, GH, G_TAPEREW, "Rewind", 0);
-	g = button(g, ng, xl, y, 64, GH, idload, "Load...", 0);
+	g = button(g, ng, xl, y, 44, GH, idload, "Load", 0);
 	return button(g, ng, xe, y, 48, GH, ideject, "Eject", 0);
 }
 static struct Gadget *big_gadgets(struct Gadget *g, struct NewGadget *ng, struct SysMenu *m)
@@ -743,7 +761,7 @@ static void close_menu(void)
 #ifndef NO_BIGMENU
 static void big_frame(void)
 {
-	static const char *const ml[4] = { "Cartridge:", "Drive 8:", "Program:", "Tape:" };
+	static const char *const ml[4] = { "Cart:", "Drive 8:", "Program:", "Tape:" };   /* short: room for names */
 #ifndef NO_RTGMODE
 	static const char *const sl[BIG_SROWS] = { "Mode:", "Scanlines:", "SID:", "SID chip:" };
 #else
@@ -1059,7 +1077,7 @@ static int open_menu(struct SysMenu *m)
 	if (!g) { close_menu(); return 0; }
 	if (!make_menus(m)) { close_menu(); return 0; }
 	/* version, credit and build time (date and hh:mm) in the title bar */
-	sprintf(wintitle, "AmiC64 1.0 beta for Amiga - core: VICE 3.10 - built %.6s %.4s", __DATE__, __DATE__ + 7);
+	sprintf(wintitle, "AmiC64 1.1 beta for Amiga - core: VICE 3.10 - built %.6s %.4s", __DATE__, __DATE__ + 7);
 #ifndef NO_BIGMENU
 	if (Big_On) {   /* room at the left of the title bar for the big close gadget */
 		int n = Big_TitleWidth(OY) / (mscr->RastPort.Font ? mscr->RastPort.Font->tf_XSize : 8) + 1, l = strlen(wintitle);

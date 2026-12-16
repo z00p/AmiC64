@@ -36,6 +36,9 @@ list(APPEND VICE_COMMON_SRC
 	${KVICE_LINUX}/kvice_linux_stubs.c
 	${KVICE_LINUX}/kvice_framecheck.c)
 
+include(${CMAKE_CURRENT_SOURCE_DIR}/fast1541.cmake)   # the faster True 1541: patched copies of three drive files
+include(${CMAKE_CURRENT_SOURCE_DIR}/fastcia.cmake)   # the faster CIA timer B: a patched copy of ciacore.c
+
 # x64sc: the x64 list with the fast VIC-II and the x64 CPU/memory/model/stubs swapped for the sc ones
 set(VICE_X64SC_SRC ${VICE_X64_SRC})
 list(FILTER VICE_X64SC_SRC EXCLUDE REGEX "/vicii/")
@@ -112,3 +115,8 @@ set(RESID2X_SRC ${RESID_SRC})
 list(REMOVE_ITEM RESID2X_SRC ${VICE_SRC}/sid/resid.cc)
 list(APPEND RESID2X_SRC ${CMAKE_CURRENT_SOURCE_DIR}/resid2x_inner.cc ${CMAKE_CURRENT_SOURCE_DIR}/resid2x_engine.c)
 emu(x64-resid2x-rec cfg-resid vicii ${VICE_COMMON_REC} ${CMAKE_BINARY_DIR}/rec/sound.c ${VICE_X64_SRC} ${RESID2X_SRC})
+
+# x64-app: x64 with AmiC64's own link-time change to VICE (src/amic64/amic64_autostart.c: autostart looks
+# once a raster line), for PC checks of what AmiC64 runs (tools/phase2/drive_regress.sh)
+emu(x64-app cfg vicii ${VICE_COMMON_SRC} ${VICE_X64_SRC} ${CMAKE_CURRENT_SOURCE_DIR}/../../src/amic64/amic64_autostart.c)
+target_link_options(x64-app PRIVATE -Wl,--wrap=autostart_advance)

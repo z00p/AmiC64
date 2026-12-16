@@ -6,6 +6,7 @@
 #include <exec/ports.h>
 #include <intuition/intuition.h>
 #include <intuition/screens.h>
+#include <intuition/intuitionbase.h>
 #include <graphics/gfx.h>
 #include <graphics/gfxbase.h>
 #include <graphics/displayinfo.h>
@@ -28,7 +29,7 @@
 #include <stdarg.h>
 
 unsigned long __stack = 256 * 1024;   /* libnix: enlarge the stack at start */
-static const char ver[] __attribute__((used)) = "AmiC64 1.0 beta (VICE 3.10; Amiga layer from Arnold 2.2), GPL-2.0";
+static const char ver[] __attribute__((used)) = "AmiC64 1.1 beta (VICE 3.10; Amiga layer from Arnold 2.2), GPL-2.0";
 
 /* ---- diagnostic log ----
  * Buffered (15 Dec 2026): with the drawer on the NAS every flushed line was a network write of
@@ -187,6 +188,9 @@ static int XOFF, YOFF;            /* centring of the screen in the chunky buffer
  * ~15 ms a frame on BigMig (13 Oct 2026). */
 #define ALL_BUFFERS ((1 << NBUF) - 1)
 static unsigned char *line_dirty;
+static int osd_copy_ok;             /* the light/message copy matches the picture but for line_dirty (osd_compose) */
+int Sys_LightCheck;                  /* test (AMIC64_LIGHTCHECK): drive light always lit, the copy checked against the picture */
+static unsigned long lc_frames, lc_bad_frames, lc_bad_lines, lc_partial;
 static ULONG pal32[1 + 256 * 3 + 1];
 static int pal_dirty, pal_dirty_all, pal_lo, pal_hi;
 /* heartbeat counters (15 Oct 2026: SKIP=0 freezes on the A1200 PiStorm) */
@@ -911,7 +915,7 @@ static int rtg_open_display(int cw, int ch, int hires)
 	scr = rtg_o.out_screen;
 	win = rtg_o.out_window;
 	/* as the AGA window: take wheel events ourselves (Intuition would make cursor keys of them) */
-	ModifyIDCMP(win, IDCMP_RAWKEY | IDCMP_MOUSEBUTTONS | IDCMP_EXTENDEDMOUSE);
+	ModifyIDCMP(win, IDCMP_RAWKEY | IDCMP_MOUSEBUTTONS | IDCMP_EXTENDEDMOUSE | IDCMP_INACTIVEWINDOW);
 	Sys_RtgActive = 1;
 	Sys_VShiftOn = 0; Sys_VShiftOn_Last = 0;
 	SW = cw; SH = ch; XOFF = YOFF = 0;
@@ -1074,6 +1078,7 @@ int Sys_RtgGrab(const char *name, const unsigned char *chunky, int pitch)
 	unsigned char *pens;
 	int i, e, w, h;
 	if (!Sys_RtgActive) return 0;
+	osd_copy_ok = 0;                      /* rtg_show clears line_dirty without osd_compose seeing it */
 	rtg_show(chunky, pitch);              /* TURBO shows every 25th frame only: make sure this one is on the screen */
 	rtg_x_vbl_sync(100000);               /* RTGVBL: the frame is written at the next blank */
 	w = rtg_o.out_w; h = rtg_o.out_h;
@@ -1333,7 +1338,7 @@ int Sys_OpenDisplay(int cw, int ch, int hires)
 		WA_RMBTrap, TRUE, WA_SimpleRefresh, TRUE, WA_NoCareRefresh, TRUE,
 		/* EXTENDEDMOUSE: take wheel events ourselves (and drop them); without it
 		 * Intuition turns wheel movement into cursor up/down key presses. */
-		WA_IDCMP, IDCMP_RAWKEY | IDCMP_MOUSEBUTTONS | IDCMP_EXTENDEDMOUSE,
+		WA_IDCMP, IDCMP_RAWKEY | IDCMP_MOUSEBUTTONS | IDCMP_EXTENDEDMOUSE | IDCMP_INACTIVEWINDOW,
 		TAG_DONE);
 	if (!win) { Sys_Log("display: OpenWindow failed"); Sys_CloseDisplay(); return 0; }
 	blankptr = AllocVec(16, MEMF_CHIP | MEMF_CLEAR);
@@ -1388,6 +1393,13 @@ static int osd_w, osd_h;
 static unsigned char osd_mask[OSD_H][OSD_W];
 static unsigned char *osd_copy;
 static long osd_copy_len;
+/* the copy is kept between frames (16 Dec 2026): only the lines that changed since the last frame
+   (line_dirty, which already includes the light's and the message's rows) are copied again, so a lit
+   drive light costs a few rows, not the whole picture. Any doubt (a new source, the copy unused last
+   frame, ALLLINES, no dirty list) copies everything. */
+void Sys_OsdResync(void) { osd_copy_ok = 0; }   /* the next frame's light copy is a whole one (frames not shown) */
+static const unsigned char *osd_src;
+static int osd_src_pitch;
 void Sys_OsdMessage(const char *text)
 {
 	struct BitMap *bm;
@@ -1447,6 +1459,40 @@ void Sys_SetLight(int which, int on)
 	}
 	light_on[which] = on;
 }
+/* Drive track (16 Dec 2026, beta feedback: a long true 1541 load shows only a steady red light, so it is hard
+ * to tell loading from stuck): while drive 8's light is lit, the track its head is on goes beside the
+ * lights in small yellow digits (a 3x5 font at twice the size, on black), as VICE's status bar shows
+ * it. It changes as the load moves across the disk. VICE reports half tracks (2 = track 1). */
+#define TRK_S 2                              /* pixels per font pixel */
+#define TRK_H (5 * TRK_S)
+static int drive_track;                      /* the whole track, 0 not known */
+void Sys_SetTrack(int half_track) { drive_track = half_track > 1 ? half_track / 2 : 0; }
+static const unsigned short trk_font[10] = { /* 3x5, 15 bits a digit, top row first */
+	075557, 026227, 071747, 071717, 055711, 074717, 074757, 071111, 075757, 075717 };
+static void track_draw(unsigned char *frame, int pitch, int x_right, int y_bottom)
+{
+	char d[4];
+	int n = 0, x, y, w, x0, y0, t = drive_track;
+	if (t <= 0 || t > 99) return;
+	if (t >= 10) d[n++] = (char)(t / 10);
+	d[n++] = (char)(t % 10);
+	w = n * 3 * TRK_S + (n - 1) * TRK_S;     /* digits a font pixel apart */
+	x0 = x_right - w; y0 = y_bottom - TRK_H + 1;
+	for (y = -1; y <= TRK_H; y++) {
+		unsigned char *r;
+		if (y0 + y < 0 || y0 + y >= CH) continue;
+		r = frame + (long)(y0 + y) * pitch;
+		for (x = -1; x <= w; x++) {
+			int px = 0;
+			if (x0 + x < 0 || x0 + x >= pitch) continue;
+			if (y >= 0 && y < TRK_H && x >= 0 && x < w) {
+				int cell = x / (4 * TRK_S), cx = (x % (4 * TRK_S)) / TRK_S, cy = y / TRK_S;
+				if (cx < 3) px = (trk_font[(int)d[cell]] >> (14 - (cy * 3 + cx))) & 1;
+			}
+			r[x0 + x] = px ? SYS_OSD_PEN : 0;
+		}
+	}
+}
 static void light_pens(void)
 {
 	pal32[1 + SYS_LIGHT_PEN * 3] = 0xFFFFFFFF; pal32[2 + SYS_LIGHT_PEN * 3] = 0x30303030; pal32[3 + SYS_LIGHT_PEN * 3] = 0x20202020;
@@ -1476,16 +1522,18 @@ static void light_draw(unsigned char *frame, int pitch)
 					          : k == SYS_LIGHT_DISK ? SYS_LIGHT_PEN : SYS_TAPE_PEN;
 		}
 	}
+	if (light_on[SYS_LIGHT_DISK]) track_draw(frame, pitch, x0 - 5, y0 + LIGHT_H - 1);   /* left of the lights, bottoms level */
 }
 static const unsigned char *osd_compose(const unsigned char *chunky, int pitch)
 {
 	int x0, y0, x, y, lit;
 	long need = (long)pitch * CH;
+	if (Sys_LightCheck) light_on[SYS_LIGHT_DISK] = 1;
 	lit = Sys_DriveLight && (light_on[0] || light_on[1]);
 	if (lit || light_was) {                  /* lit, or just gone out: its rows from this frame */
 		int ly;
 		light_box(&x0, &ly);
-		for (y = ly - 1; y <= ly + LIGHT_H; y++) Sys_MarkLineDirty(y);
+		for (y = ly + LIGHT_H - TRK_H - 1; y <= ly + LIGHT_H; y++) Sys_MarkLineDirty(y);   /* the track digits are the tallest */
 		light_was = lit;
 	}
 	if (osd_text[0]) {
@@ -1494,16 +1542,35 @@ static const unsigned char *osd_compose(const unsigned char *chunky, int pitch)
 		for (y = y0 - 2; y < y0 + osd_h + 2; y++) Sys_MarkLineDirty(y);
 		if (!osd_hold && Sys_Micros() - osd_start >= 2000000UL) osd_text[0] = 0;   /* ended: the rows from the clean frame */
 	}
-	if (!osd_text[0] && !lit) return chunky;
+	if (!osd_text[0] && !lit) { osd_copy_ok = 0; return chunky; }   /* the copy goes stale from here */
 	x0 = (Sys_RtgActive ? (int)rtg_o.vis_x : XOFF) + 8;
 	y0 = (Sys_RtgActive ? (int)rtg_o.vis_y : YOFF) + 6;
 	if (osd_copy_len < need) {
 		if (osd_copy) FreeVec(osd_copy);
 		osd_copy = AllocVec(need, MEMF_ANY);
 		osd_copy_len = osd_copy ? need : 0;
+		osd_copy_ok = 0;
 		if (!osd_copy) { osd_text[0] = 0; return chunky; }
 	}
-	CopyMem((APTR)chunky, osd_copy, need);
+	if (!osd_copy_ok || chunky != osd_src || pitch != osd_src_pitch || Sys_AllLines || !line_dirty) {
+		CopyMem((APTR)chunky, osd_copy, need);
+		osd_src = chunky; osd_src_pitch = pitch; osd_copy_ok = 1;
+	} else {
+		lc_partial++;
+		for (y = 0; y < CH; y++)          /* runs of changed lines, one CopyMem each */
+			if (line_dirty[y]) {
+				int y1 = y;
+				while (y1 + 1 < CH && line_dirty[y1 + 1]) y1++;
+				CopyMem((APTR)(chunky + (long)y * pitch), osd_copy + (long)y * pitch, (long)(y1 - y + 1) * pitch);
+				y = y1;
+			}
+	}
+	if (Sys_LightCheck) {                 /* every line of the copy must equal the picture here */
+		int bad = 0;
+		for (y = 0; y < CH; y++) if (memcmp(osd_copy + (long)y * pitch, chunky + (long)y * pitch, pitch)) bad++;
+		lc_frames++;
+		if (bad) { lc_bad_frames++; lc_bad_lines += bad; if (lc_bad_frames <= 5) Sys_Log("lightcheck: frame %lu: %d lines differ", frames, bad); }
+	}
 	if (lit) light_draw(osd_copy, pitch);
 	if (osd_text[0]) for (y = -2; y < osd_h + 2; y++) {
 		unsigned char *r;
@@ -1521,6 +1588,9 @@ void Sys_CloseDisplay(void)
 	int i;
 	osd_text[0] = 0; osd_hold = 0;   /* a save state message ends with the display */
 	if (osd_copy) { FreeVec(osd_copy); osd_copy = NULL; osd_copy_len = 0; }
+	osd_copy_ok = 0;
+	if (Sys_LightCheck && lc_frames) Sys_Log("lightcheck: %lu frames (%lu partial copies), %lu with differences (%lu lines)",
+	                                         lc_frames, lc_partial, lc_bad_frames, lc_bad_lines);
 	hb_dump(); bpu_reset(); if (Sys_RtgActive) { rtg_close_display(); return; }
 	while (safe_out > 0) { WaitPort(safeport); collect_safe(); }
 	while (disp_out > 0) { WaitPort(dispport); collect_disp(); }
@@ -1970,11 +2040,41 @@ long Sys_WaitFrame(void)
 
 /* ---- input ---- */
 
+/* Keyboard focus (16 Dec 2026, beta check: Maniac Mansion stopped getting keys once and the Amiga
+ * pointer showed, until a click on the picture). When the window loses activation while its screen is
+ * still in front and no window of that screen (the menu, a requester) has it, something elsewhere took
+ * it without bringing its own screen forward: take it back, and log what it was. */
+static void focus_check(void)
+{
+	static int logged;
+	char what[48];
+	struct Window *aw;
+	struct Screen *front;
+	ULONG lk;
+	int take;
+
+	lk = LockIBase(0);
+	aw = IntuitionBase->ActiveWindow;
+	front = IntuitionBase->FirstScreen;
+	what[0] = 0;
+	if (aw && aw->Title) { strncpy(what, (const char *)aw->Title, sizeof(what) - 1); what[sizeof(what) - 1] = 0; }
+	take = front == win->WScreen && (!aw || aw->WScreen != win->WScreen);
+	UnlockIBase(lk);
+	if (take) ActivateWindow(win);
+	if (logged < 20) {
+		logged++;
+		Sys_Log("focus: window inactive, active now %s\"%s\"%s", aw ? "" : "none ", what,
+			take ? ", taken back" : (front == win->WScreen ? " (on our screen)" : " (another screen in front)"));
+	}
+}
+
 int Sys_Poll(void)
 {
 	struct IntuiMessage *msg;
+	int inactive = 0;
 	if (!win) return 1;
 	while ((msg = (struct IntuiMessage *)GetMsg(win->UserPort))) {
+		if (msg->Class == IDCMP_INACTIVEWINDOW) inactive = 1;
 		/* 0x78+: mouse wheel and buttons, not keys. A held key's auto-repeat events (a
 		 * second "down" for the same key) are dropped here: the key stays down until its
 		 * key-up, so a held fire or direction can't be disturbed by them and they can't
@@ -1993,6 +2093,7 @@ int Sys_Poll(void)
 		}
 		ReplyMsg((struct Message *)msg);
 	}
+	if (inactive) focus_check();
 	return quit_requested;
 }
 

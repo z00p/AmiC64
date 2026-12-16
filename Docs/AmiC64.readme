@@ -1,16 +1,26 @@
-Short:        Commodore 64 emulator (VICE 3.10), beta
+Short:        C64 emulator (VICE) for PiStorm/Emu68
 Author:       the VICE team, krabobmkd (KVICE), z00p
 Uploader:     z00p
 Type:         misc/emu
-Version:      1.0 beta
+Version:      1.1 beta
 Architecture: m68k-amigaos >= 3.1.0
-Requires:     PiStorm/Emu68 or similar, AGA or RTG, C64 ROMs
+Requires:     PiStorm with Emu68 (a 68060 is too slow), AGA or RTG, C64 ROMs
 Distribution: Aminet
 
 AmiC64 is a Commodore 64 emulator for AGA and RTG Amigas. It is VICE
 3.10's x64, by way of krabobmkd's KVICE, with an Amiga front end: a
 menu, AGA and RTG screens, Paula or AHI sound and joystick pads. This is
-its first release, a beta.
+its second beta.
+
+New in 1.1 beta
+---------------
+- Faster: games that work the C64's timers hard (Defender of the Crown,
+  The Way of the Exploding Fist) now run at full speed on a PiStorm.
+- Faster True 1541: loading nearer full speed, and games that keep the
+  drive busy after loading (Bounder) play at full speed.
+- The RTG picture no longer freezes while the game runs on.
+- The drive light shows the track number. Keyboard focus comes back if
+  another window takes it. Longer names fit in the menu.
 
 What's in it
 ------------
@@ -31,10 +41,10 @@ What's in it
 
 What it needs
 -------------
-A lot of CPU power: the C64's chips all work in step a million times a
-second, and the 1541 is a computer of its own. A PiStorm (Emu68), or
-WinUAE with its JIT, runs games at full speed. A very fast 68060 is the
-least, with slowdowns. 68030s and most 68040 cards are too slow.
+A PiStorm with Emu68, or WinUAE with its JIT. Nothing slower will do:
+the C64's chips all work in step a million times a second, and the 1541
+is a computer of its own. Even a fast 68060 can't keep up, and 68040s
+and 68030s are far too slow.
 AGA, or an RTG card with a 256-colour mode. AmigaOS 3.1 or later.
 It has been tested on an A1200 with a PiStorm32 CM4.
 
@@ -43,7 +53,7 @@ the files, their names and checksums.
 
 Known issues
 ------------
-- True 1541: loading runs at about 90% speed on a PiStorm A1200.
+- True 1541: loading runs at about 95% speed on a PiStorm A1200.
 - No .nib disk images: convert them to .g64.
 - Starting straight from an SMB network share reset an A1200 once.
 

@@ -751,6 +751,7 @@ static struct {
 	int front;                  /* flip18: the page on show and written to (0 or 1; rtg_x_pan_flip) */
 	ULONG flips, flip_skips;
 	int anchor_iv; ULONG backoffs;   /* vsync19: seconds between anchors (1 at first, then 4; doubled after a pan that missed, up to 16) */
+	volatile u64 pan_low_t; volatile BYTE pan_pri; ULONG unsticks; u64 unstick_max;   /* AmiC64 (16 Dec 2026): a pan below the caller, its start; the task's own priority; raised by the caller */
 	u64 t_write, t_mirror_end; ULONG mirror_us;   /* LATEDIAG (vsync19): the last write's start, the last mirror's end and length */    /* flip18: anchors that flipped the pages; anchors put off (a frame waited) */
 } V ={ 0, 0, 0, -1, 0, 0, 0, 1 };
 static int vt_start(void);
@@ -1321,13 +1322,13 @@ static u64 vt_pan_flip(void)
 	int fb = rtg_x_pan_forbid;
 	struct Task *me = FindTask(NULL);
 	BYTE p0 = me->tc_Node.ln_Pri;
-	if (rtg_x_pan_lowpri) SetTaskPri(me, V.owner->tc_Node.ln_Pri - 1);
+	if (rtg_x_pan_lowpri) { V.pan_pri = p0; V.pan_low_t = t1; SetTaskPri(me, V.owner->tc_Node.ln_Pri - 1); }
 	if (fb) Forbid();
 	vp->RasInfo->RyOffset = (WORD)(V.front ? 0 : V.pan_off);
 	ScrollVPort(vp);
 	t = eclock();
 	if (fb) Permit();
-	if (rtg_x_pan_lowpri) SetTaskPri(me, p0);
+	if (rtg_x_pan_lowpri) { SetTaskPri(me, p0); V.pan_low_t = 0; }   /* in this order: the caller may raise it until the mark goes */
 	V.front ^= 1;
 	V.flips++;
 	d = ticks_us(t - t1);
@@ -1678,6 +1679,8 @@ static void vt_stop(void)
 	      (unsigned long)vt_lock_fails, (int)R.scr->ViewPort.RasInfo->RyOffset, V.front);
 	vt_lock_fails = 0;
 #endif
+	logf_(1, "rtgfw: pans raised back above the caller: %lu (waited up to %lu us below it)", (unsigned long)V.unsticks, (unsigned long)ticks_us(V.unstick_max));
+	V.unsticks = 0; V.unstick_max = 0; V.pan_low_t = 0;
 	logf_(1, "rtgfw: present to write avg %lu max %lu us",
 	      (unsigned long)(V.wait_n ? ticks_us(V.wait_sum / V.wait_n) : 0), (unsigned long)ticks_us(V.wait_max));
 	{ ULONG k; for (k = 0; k < V.pan_held && k < 8; k++) logf_(1, "rtgfw: pan back waited for a blank %lu ms after the calibration", (unsigned long)V.held_at[k]); }
@@ -1702,6 +1705,17 @@ static int32_t vt_present(const uint8_t *pix, int32_t stride, const uint8_t *dir
 	V.pending = 1;
 	V.st.presents++;
 	ReleaseSemaphore(&V.sem);
+	/* AmiC64 (16 Dec 2026), the RTG picture freeze: the anchor pan runs below the caller (vsync19), so
+	 * it only gets the CPU when the caller waits. A caller that is late every frame never waits (Bounder
+	 * on the true 1541): the pan, and every write after it, waited for minutes (pairs max 200 s) while the
+	 * game and its sound went on. So a pan still below the caller a frame later goes back above it: it
+	 * then spins to the next blank at most, one late frame instead of a frozen picture. */
+	{ u64 pl = V.pan_low_t;
+	  if (pl && t0 > pl && t0 - pl > us_ticks(25000)) {
+		Forbid();
+		if (V.pan_low_t == pl) { SetTaskPri(V.task, V.pan_pri); V.unsticks++; if (t0 - pl > V.unstick_max) V.unstick_max = t0 - pl; }
+		Permit();
+	  } }
 	Signal(V.task, V.go_mask);
 	R.st.frames++;
 	R.st.us_flip_wait += ticks_us(eclock() - t0);   /* the caller's whole cost here */

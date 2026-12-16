@@ -18,6 +18,9 @@ included: the guide lists the files and their checksums.
   `src/amiga/SOURCE.txt`.
 - `tools/phase2/amiga`: the CMake build for the Amiga.
 - `tools/phase2`: reSID at twice the rate (`resid2x_*`) and the shared reSID patches.
+- `tools/phase2/fast1541.py`, `fastcia.py`: build-time patches for a faster True 1541 and faster CIA
+  timers, exact to the cycle. They write patched copies of a few VICE files into the build
+  directory; KVICE itself stays unchanged.
 - `tools/menu`: the icon and logo makers.
 
 ## Building
