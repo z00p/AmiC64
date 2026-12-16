@@ -6,7 +6,7 @@ Paula or AHI sound, joystick and CD32 pads). GPL-2.0.
 
 **It needs a PiStorm with Emu68** (or WinUAE with its JIT). A real 68060 is too slow.
 
-Downloads are on the [Releases](https://github.com/z00p/amic64/releases) page and on Aminet
+Downloads are on the [Releases](https://github.com/z00p/AmiC64/releases) page and on Aminet
 (misc/emu/AmiC64_Emu68.lha). The user guide is [Docs/ReadMe.txt](Docs/ReadMe.txt). The C64's ROMs are not
 included: the guide lists the files and their checksums.
 

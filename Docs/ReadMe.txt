@@ -237,7 +237,7 @@ Credits
   rtgfw       the RTG display framework (MIT, see LICENSE-rtgfw)
 
 Licence
-  GPL-2.0, as VICE (see COPYING). The source is on GitHub (z00p/amic64).
+  GPL-2.0, as VICE (see COPYING). The source is on GitHub (z00p/AmiC64).
 
 History
   1.1 beta (16.12.2026)  Faster with games that work the C64's timers hard:
