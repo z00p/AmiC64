@@ -2,7 +2,7 @@ Short:        C64 emulator (VICE) for PiStorm/Emu68
 Author:       the VICE team, krabobmkd (KVICE), z00p
 Uploader:     z00p
 Type:         misc/emu
-Version:      1.1 beta
+Version:      1.2 beta
 Architecture: m68k-amigaos >= 3.1.0
 Requires:     PiStorm with Emu68 (a 68060 is too slow), AGA or RTG, C64 ROMs
 Distribution: Aminet
@@ -10,17 +10,21 @@ Distribution: Aminet
 AmiC64 is a Commodore 64 emulator for AGA and RTG Amigas. It is VICE
 3.10's x64, by way of krabobmkd's KVICE, with an Amiga front end: a
 menu, AGA and RTG screens, Paula or AHI sound and joystick pads. This is
-its second beta.
+its third beta.
 
-New in 1.1 beta
+New in 1.2 beta
 ---------------
-- Faster: games that work the C64's timers hard (Defender of the Crown,
-  The Way of the Exploding Fist) now run at full speed on a PiStorm.
-- Faster True 1541: loading nearer full speed, and games that keep the
-  drive busy after loading (Bounder) play at full speed.
-- The RTG picture no longer freezes while the game runs on.
-- The drive light shows the track number. Keyboard focus comes back if
-  another window takes it. Longer names fit in the menu.
+- Fast tape: tapes load flat out while the tape plays, then drop back
+  to normal speed with sound. Two to five times a real datasette on a
+  PiStorm: Last Ninja 2 in about 2 minutes rather than 6 and a half.
+- Fast first load: with the True 1541 and a .d64, the game's first file
+  comes in at once, then the True 1541 takes over for the game's own
+  loader. A minute or two off many disk games.
+- Palettes: Colodore (the new default), Pepto or VICE.
+- Mouse as paddles: a USB mouse or one in Amiga port 1 turns the C64's
+  paddle, for Arkanoid and the like.
+- Six fixes from VICE after 3.10: CIA timers and TOD clock, and the
+  1541's VIA.
 
 What's in it
 ------------
@@ -34,7 +38,7 @@ What's in it
 - AGA with the C64's whole border; RTG on an 8-bit screen with seven
   scanline settings. On RTG at 1080p or 720p the menu opens big.
 - Four save states a game, two joysticks, CD32 and USB pads, keyboard as
-  joystick and a key map editor.
+  joystick, mouse as paddles and a key map editor.
 - PAL or NTSC picked per game from your own copy of GameBase64.
 - Disk images are read into RAM in one go, so games start quickly even
   from a network share.
@@ -67,4 +71,4 @@ Credits
 VICE: the VICE team (www.vice-emu.org), with reSID by Dag Lem. KVICE:
 krabobmkd. The first Amiga VICE: AmiDog. The Amiga side comes from
 Arnold for Amiga; CD32 pad reading the FAmiga way (Afrotechmods). rtgfw
-(MIT).
+(MIT). Colodore and Pepto palettes: Philip "Pepto" Timmermann.
