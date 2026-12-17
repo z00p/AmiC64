@@ -36,6 +36,7 @@ list(APPEND VICE_COMMON_SRC
 	${KVICE_LINUX}/kvice_linux_stubs.c
 	${KVICE_LINUX}/kvice_framecheck.c)
 
+include(${CMAKE_CURRENT_SOURCE_DIR}/upstream.cmake)   # fixes from VICE trunk after 3.10 (off by default)
 include(${CMAKE_CURRENT_SOURCE_DIR}/fast1541.cmake)   # the faster True 1541: patched copies of three drive files
 include(${CMAKE_CURRENT_SOURCE_DIR}/fastcia.cmake)   # the faster CIA timer B: a patched copy of ciacore.c
 
@@ -119,4 +120,4 @@ emu(x64-resid2x-rec cfg-resid vicii ${VICE_COMMON_REC} ${CMAKE_BINARY_DIR}/rec/s
 # x64-app: x64 with AmiC64's own link-time change to VICE (src/amic64/amic64_autostart.c: autostart looks
 # once a raster line), for PC checks of what AmiC64 runs (tools/phase2/drive_regress.sh)
 emu(x64-app cfg vicii ${VICE_COMMON_SRC} ${VICE_X64_SRC} ${CMAKE_CURRENT_SOURCE_DIR}/../../src/amic64/amic64_autostart.c)
-target_link_options(x64-app PRIVATE -Wl,--wrap=autostart_advance)
+target_link_options(x64-app PRIVATE -Wl,--wrap=autostart_advance -Wl,--wrap=vsync_do_vsync)

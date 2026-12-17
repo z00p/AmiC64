@@ -1,4 +1,4 @@
-AmiC64 for Amiga 1.1 beta (16.12.2026)
+AmiC64 for Amiga 1.2 beta (17.12.2026)
 ======================================
 Commodore 64 emulator for AGA and RTG Amigas, built on VICE 3.10.
 VICE (c) the VICE team; Amiga version by z00p. GPL-2.0 (see COPYING).
@@ -104,13 +104,13 @@ The menu
             the tape, eject all, screenshot, save states, Save Prefs, Save
             for game, Forget for game, Quit
   Options   C64 model (C64 or C64C, PAL or NTSC), Drive 8 (Virtual or True
-            1541), RAM expansion, Write disks back, PAL/NTSC from
-            GameBase64, Import GameBase64
+            1541), Fast first load, Fast tape, RAM expansion, Write disks
+            back, PAL/NTSC from GameBase64, Import GameBase64
   Sound     sound on/off, SID quality and chip, tone, Paula 14-bit, Paula or
             AHI output and the AHI mode
   Controls  keyboard as joystick, swap joystick ports, Pad 1 and Pad 2, USB
-            pads, key maps and the key map editor
-  Display   video mode, RTG mode, RTG scanlines, drive light
+            pads, mouse as paddles, key maps and the key map editor
+  Display   video mode, RTG mode, RTG scanlines, palette, drive light
   Save Prefs writes the settings to the icon's own file (AGA or RTG). Save
   for game keeps them for that game only, in the Game Prefs drawer; Forget
   for game deletes them again.
@@ -153,6 +153,10 @@ Drive 8
   1541 drive, as on the real machine: fast loaders and copy-protected disks
   need it, and loading takes as long as it did on a C64 (minutes, for some).
   Save for game can keep True 1541 for just the games that need it.
+  Fast first load (Options, on by default): with True 1541 and a .d64 disk,
+  the game's first file comes in at once and the True 1541 takes over
+  straight after, so the game's own loader still works. It cuts a minute or
+  two off many disk games. Protected .g64 originals load as before.
   Write disks back saves changes (high scores, saved games) to the disk file.
   AmiC64 reads the whole disk into RAM when it goes in the drive, which is
   much quicker from a network drive. What a game writes goes back to the
@@ -169,9 +173,12 @@ Games on more than one disk
   start of the side, with PLAY pressed).
 
 Tapes
-  A tape game loads by itself after Power ON, at the speed of a real
-  datasette: a few minutes for most. Hold F9 to fast-forward. Project >
-  Rewind tape winds it back to the start.
+  A tape game loads by itself after Power ON. Fast tape (Options, on by
+  default) runs the C64 flat out while the tape plays, with ">>" on screen
+  and no sound, then drops back to normal speed when it stops. On a PiStorm
+  A1200 that's two to five times a real datasette: Last Ninja 2 in about
+  2 minutes rather than 6 and a half. Hold F9 to fast-forward by hand.
+  Project > Rewind tape winds it back to the start.
 
 RAM expansion
   A few games need a RAM expansion (a Commodore REU), Sonic the Hedgehog for
@@ -190,6 +197,11 @@ Joystick and pads
   for two players (port 1 is then no longer the mouse). CD32 pads work;
   try KTRL CD32+ if the buttons flicker.
   Keyboard as joystick plays without a pad (cursor keys or the numeric pad).
+  Mouse as paddles (Controls): any mouse turns the C64's paddle, a USB mouse
+  or one in Amiga port 1, with the left button as fire. The paddle goes in
+  the C64's port 1 (port 2 with the ports swapped), which is then not a
+  joystick. For Arkanoid: turn it on, then pick Paddles in the game's own
+  menu. Save for game keeps it for just that game.
 
 Key map
   Controls > Key map has ready-made ones (Space as fire, Q A O P as a
@@ -213,6 +225,9 @@ Display
   screen, with the seven scanline settings (Display > RTG scanlines) and the
   screen mode under Display > RTG mode. On a 1080p or 720p output the menu
   opens big and sharp.
+  Palette (Display): Colodore (the default), Pepto or VICE. Colodore is
+  the modern measured one, warmer and brighter; Pepto is the classic,
+  slightly darker; VICE is the look of 1.0 and 1.1.
   Drive light: a small red light in the bottom right corner while the True
   1541 is working, with the track it's on beside it, and a green one while
   the tape motor runs (only with a tape in). Handy for games that load for
@@ -240,6 +255,12 @@ Licence
   GPL-2.0, as VICE (see COPYING). The source is on GitHub (z00p/AmiC64).
 
 History
+  1.2 beta (17.12.2026)  Fast tape: tapes load flat out, two to five times a
+                         datasette. Fast first load for True 1541 disk
+                         games. Palettes: Colodore (new default), Pepto or
+                         VICE. Mouse as paddles, for Arkanoid and the like.
+                         Six fixes from VICE after 3.10 (CIA timers and TOD
+                         clock, the 1541's VIA).
   1.1 beta (16.12.2026)  Faster with games that work the C64's timers hard:
                          Defender of the Crown and The Way of the Exploding
                          Fist now run at full speed. Faster True 1541:

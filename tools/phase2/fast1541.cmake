@@ -9,12 +9,12 @@ if(AMIC64_FAST1541)
 		message(FATAL_ERROR "AMIC64_FAST1541 needs python3 on the build host (or -DAMIC64_FAST1541=OFF)")
 	endif()
 	set(FAST1541_DIR ${CMAKE_BINARY_DIR}/fast1541)
-	execute_process(COMMAND ${AMIC64_PYTHON3} -I ${CMAKE_CURRENT_LIST_DIR}/fast1541.py ${VICE_SRC} ${FAST1541_DIR}
+	execute_process(COMMAND ${AMIC64_PYTHON3} -I ${CMAKE_CURRENT_LIST_DIR}/fast1541.py ${AMIC64_UP_ARGS} ${VICE_SRC} ${FAST1541_DIR}
 		RESULT_VARIABLE FAST1541_RC)
 	if(NOT FAST1541_RC EQUAL 0)
 		message(FATAL_ERROR "fast1541.py failed: KVICE's drive files changed? (-DAMIC64_FAST1541=OFF builds without)")
 	endif()
-	set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_LIST_DIR}/fast1541.py
+	set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_LIST_DIR}/fast1541.py ${CMAKE_CURRENT_LIST_DIR}/upstream.py
 		${VICE_SRC}/drive/rotation.c ${VICE_SRC}/drive/iec/memiec.c ${VICE_SRC}/drive/drivecpu.c ${VICE_SRC}/6510core.c)
 	foreach(f drive/rotation.c drive/iec/memiec.c drive/drivecpu.c)
 		list(FIND VICE_COMMON_SRC ${VICE_SRC}/${f} FAST1541_AT)

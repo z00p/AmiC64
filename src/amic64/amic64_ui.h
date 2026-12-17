@@ -18,6 +18,11 @@ void amic64_state_request(int slot, int load);   /* save or load state <slot> at
 void amic64_host_suspend(void);              /* before the menu: sound and the emulation screen closed */
 int  amic64_host_resume(void);               /* after it: opened again with the settings; 0 = no display */
 void amic64_quit(int rc);
+void amic64_fastboot_arm(void);              /* amic64_autostart.c: fast first load with the True 1541 */
+void amic64_fastboot_poll(void);
+void amic64_tape_reset(void);              /* amic64_status.c: Power ON forgets the last tape */
+void amic64_fasttape_reset(void);          /* amic64_host.c: Power ON ends fast tape */
+int  amic64_tape_moving(void);              /* amic64_status.c: the tape is playing (fast tape) */
 void amic64_host_keys_reset(void);           /* every key and the joystick let go */
 void amic64_swap_quiet(void);                /* a disk or tape swap in the game: fade the sound out first */
 void amic64_swap_done(void);                 /* and after it: pacing from now, the sound fades back in */

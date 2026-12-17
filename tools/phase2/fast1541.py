@@ -1,4 +1,4 @@
-"""fast1541.py <VICE src dir> <out dir> [test mode]: AmiC64's faster True 1541, as patched copies of four KVICE files.
+"""fast1541.py [--up <dir>] <VICE src dir> <out dir> [test mode]: AmiC64's faster True 1541, as patched copies of four KVICE files.
 
 KVICE itself is never changed: this writes copies into the build dir, and fast1541.cmake swaps them in.
 Every change gives the same emulation, bit for bit (checked with the frame hash on the drive regression
@@ -25,17 +25,26 @@ A pattern that is not found exactly once stops the build: KVICE changed, and thi
 import os
 import sys
 
-kv, out = sys.argv[1], sys.argv[2]
+args = sys.argv[1:]
+up = None   # --up <dir>: upstream.py's patched copies, read in place of KVICE's files they cover
+if "--up" in args:
+    i = args.index("--up")
+    up = args[i + 1]
+    del args[i:i + 2]
+    if not os.path.isdir(up):
+        sys.exit("fast1541.py: --up %s: no such folder (run upstream.py first)" % up)
+kv, out = args[0], args[1]
 os.makedirs(out, exist_ok=True)
 # test builds only: "stats" counts the G-idle skips; "shadow" never skips but works out each skip and
 # checks it against the passes run for real; "shadowplant" is shadow with a planted fault in the skip
-mode = sys.argv[3] if len(sys.argv) > 3 else ""
+mode = args[2] if len(args) > 2 else ""
 if mode not in ("", "stats", "shadow", "shadowplant"):
     raise SystemExit("fast1541.py: unknown test mode " + mode)
 
 
 def rd(p):
-    return open(os.path.join(kv, p), encoding="utf-8", errors="surrogateescape").read().replace("\r\n", "\n")
+    base = up if up is not None and os.path.exists(os.path.join(up, p)) else kv
+    return open(os.path.join(base, p), encoding="utf-8", errors="surrogateescape").read().replace("\r\n", "\n")
 
 
 def wr(name, s):

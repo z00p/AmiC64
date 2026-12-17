@@ -36,6 +36,7 @@
 #include "cartridge.h"
 #include "datasette.h"
 #include "interrupt.h"
+#include "joyport.h"
 #include "machine.h"
 #include "resources.h"
 #include "snapshot.h"
@@ -57,6 +58,8 @@ static char missing[SYS_PATH];               /* a game named at the start that i
 static int started;                          /* a Power ON has been done */
 static char applied[4][SYS_PATH];            /* media VICE has now: cart, disk, program, tape */
 static int applied_reu = 0;                  /* the REU VICE has, in KB (0: none) */
+static int saved_paddles;                    /* Mouse as paddles as the prefs file has it (start, Save Prefs) */
+static int applied_paddles = 0;             /* VICE starts with joysticks in both ports, mouse off */
 static int applied_model = -1, applied_sidq = -1, applied_chip = -1, applied_drive = -1, applied_ro = -1;
 static char game_name[64];                   /* the game whose prefs apply (Games/<name>.prefs) */
 static char state_game[64] = "BASIC";        /* the game the save states are for (set at Power ON) */
@@ -64,6 +67,7 @@ static char state_game[64] = "BASIC";        /* the game the save states are for
 static const int vice_models[SYS_MODELS] = { C64MODEL_C64_PAL, C64MODEL_C64C_PAL, C64MODEL_C64_NTSC, C64MODEL_C64C_NTSC };
 static const char *const model_words[SYS_MODELS] = { "c64", "c64c", "c64ntsc", "c64cntsc" };
 static const char *const sidq_words[3] = { "high", "fast", "fastsid" };
+static const char *const palette_words[3] = { "vice", "colodore", "pepto" };
 
 /* ---- settings ---- */
 
@@ -73,7 +77,7 @@ static void copy_settings(struct SysMenu *d, const struct SysMenu *s)
     d->model = s->model; d->truedrive = s->truedrive; d->diskwrite = s->diskwrite; d->joykeys = s->joykeys;
     d->swapports = s->swapports; d->pad = s->pad; d->pad2 = s->pad2; d->usbpads = s->usbpads; d->video = s->video;
     d->scan = s->scan; d->ahiout = s->ahiout; d->ahimode = s->ahimode; d->drivelight = s->drivelight;
-    d->reu = s->reu; d->autovideo = s->autovideo;
+    d->reu = s->reu; d->autovideo = s->autovideo; d->fasttape = s->fasttape; d->fastload = s->fastload; d->palette = s->palette; d->paddles = s->paddles;
     strcpy(d->remap, s->remap);
 }
 
@@ -86,6 +90,9 @@ static void defaults(struct SysMenu *m)
     m->drivelight = 1;   /* the drive light: on (15 Dec 2026) */
     m->autovideo = 1;    /* PAL or NTSC as GameBase64 has the game, once it's imported */
     m->reu = 0;          /* no RAM expansion (Sonic wants one: per game) */
+    m->fasttape = 1;     /* tapes load flat out (1.2, 17 Dec 2026) */
+    m->fastload = 1;     /* True 1541: the first file through the virtual drive (1.2) */
+    m->palette = 1;      /* Colodore (picked on the A1200, 17 Dec 2026) */
 }
 
 static int word_is(const char *a, const char *b)   /* case-insensitive */
@@ -115,6 +122,9 @@ static int setting(struct SysMenu *m, const char *name, const char *v)
     else if (word_is(name, "paula14")) m->paula14 = atoi(v) != 0;
     else if (word_is(name, "drivelight")) m->drivelight = atoi(v) != 0;
     else if (word_is(name, "autovideo")) m->autovideo = atoi(v) != 0;
+    else if (word_is(name, "fasttape")) m->fasttape = atoi(v) != 0;
+    else if (word_is(name, "fastload")) m->fastload = atoi(v) != 0;
+    else if (word_is(name, "palette")) { if ((i = word_of(v, palette_words, 3)) >= 0) m->palette = i; }
     else if (word_is(name, "reu")) {         /* KB: VICE's sizes are 128..16384, powers of two */
         int k = 128;
         i = atoi(v);
@@ -128,6 +138,7 @@ static int setting(struct SysMenu *m, const char *name, const char *v)
     else if (word_is(name, "diskwrite")) m->diskwrite = atoi(v) != 0;
     else if (word_is(name, "joykeys")) { i = atoi(v); if (i >= 0 && i <= 3) m->joykeys = i; }
     else if (word_is(name, "swapports")) m->swapports = atoi(v) != 0;
+    else if (word_is(name, "paddles")) m->paddles = atoi(v) != 0;
     else if (word_is(name, "pad")) { i = atoi(v); if (i >= 0 && i <= 2) m->pad = i; }
     else if (word_is(name, "pad2")) { if ((i = Sys_ParsePad2(v)) >= 0) m->pad2 = i; }
     else if (word_is(name, "usbpads")) m->usbpads = atoi(v) != 0;
@@ -168,12 +179,13 @@ static int save_file(const struct SysMenu *m, const char *name, const char *what
     fprintf(f, "sound=%d\ntone=%s\npaula14=%d\nsoundout=%s\n", m->sound, Sys_ToneWords[m->tone >= 0 && m->tone <= 2 ? m->tone : 0],
             m->paula14, m->ahiout ? "ahi" : "paula");
     if (m->ahimode) fprintf(f, "ahimode=$%08lX\n", m->ahimode); else fprintf(f, "ahimode=auto\n");
-    fprintf(f, "joykeys=%d\nswapports=%d\npad=%d\npad2=%s\nusbpads=%d\n", m->joykeys, m->swapports, m->pad,
+    fprintf(f, "joykeys=%d\nswapports=%d\npaddles=%d\npad=%d\npad2=%s\nusbpads=%d\n", m->joykeys, m->swapports, m->paddles, m->pad,
             Sys_Pad2Words[m->pad2 >= 0 && m->pad2 < SYS_PAD2_TYPES ? m->pad2 : 0], m->usbpads);
     fprintf(f, "video=%s\nscanlines=%s\n", Sys_VideoNames[m->video >= 0 && m->video <= 2 ? m->video : 0],
             Sys_ScanWords[m->scan > 0 && m->scan < SYS_SCANS ? m->scan : 0]);
     if (Sys_RtgModePref) fprintf(f, "rtgmode=$%08lX\n", Sys_RtgModePref); else fprintf(f, "rtgmode=auto\n");
-    fprintf(f, "drivelight=%d\nreu=%d\nautovideo=%d\n", m->drivelight, m->reu, m->autovideo);
+    fprintf(f, "drivelight=%d\nreu=%d\nautovideo=%d\nfasttape=%d\nfastload=%d\npalette=%s\n", m->drivelight, m->reu, m->autovideo, m->fasttape, m->fastload,
+            palette_words[m->palette > 0 && m->palette <= 2 ? m->palette : 0]);
     fprintf(f, "remap=%s\n", m->remap);
     if (m->gamesdir[0]) fprintf(f, "gamesdir=%s\n", m->gamesdir);
     fclose(f);
@@ -270,6 +282,16 @@ static void game_prefs_apply(void)
     find_game(game_name, sizeof game_name);
     if (amic64_menu.game_prefs) copy_settings(&amic64_menu, &global);
     amic64_menu.game_prefs = 0;
+    {   /* Mouse as paddles takes a joystick port: a tick for one game (Arkanoid) mustn't follow the next
+           one (A1200, 17 Dec 2026: Maniac Mansion reads port 1). Another game: the prefs file's setting
+           (not the session's: menu changes go into it at Continue). */
+        static char paddles_game[sizeof game_name];
+        if (strcmp(paddles_game, game_name)) {
+            if (amic64_menu.paddles != saved_paddles) Sys_Log("paddles: back to the saved setting for a new game");
+            amic64_menu.paddles = global.paddles = saved_paddles;
+            strcpy(paddles_game, game_name);
+        }
+    }
     if (!game_name[0]) return;
     game_prefs_path(path);
     if (!file_exists(path)) sprintf(path, "PROGDIR:Games/%.60s.prefs", game_name);   /* the drawer's old name */
@@ -454,6 +476,15 @@ static void apply_settings(void)
         applied_sidq = m->sidq;
         Sys_Log("sid: %s", sidq_words[m->sidq]);
     }
+    {   /* Fast tape and autostart run in VICE's warp with the sound paused: don't emulate the SID
+           there either (17 Dec 2026, PC: a tape loads 1.7x faster in warp with reSID fast, 4.2x with
+           interpolating; the A1200 managed only 2.4x real speed in warp with it on) */
+        static int warp_sound_off;
+        if (!warp_sound_off) {
+            warp_sound_off = resources_set_int("SoundEmulateOnWarp", 0) == 0;
+            Sys_Log("sound: SID %s in warp", warp_sound_off ? "not emulated" : "still emulated (resource refused)");
+        }
+    }
     if (m->sidchip != applied_chip) {
         resources_set_int("SidModel", m->sidchip ? 1 : 0);
         applied_chip = m->sidchip;
@@ -463,6 +494,13 @@ static void apply_settings(void)
         resources_set_int("TrapDevice8", !m->truedrive);
         applied_drive = m->truedrive;
         Sys_Log("drive 8: %s", m->truedrive ? "true 1541" : "virtual");
+    }
+    if (m->paddles * 2 + m->swapports != applied_paddles) {   /* Mouse as paddles: in port 1 (port 2 when swapped) */
+        resources_set_int("JoyPort1Device", m->paddles && !m->swapports ? JOYPORT_ID_PADDLES : JOYPORT_ID_JOYSTICK);
+        resources_set_int("JoyPort2Device", m->paddles && m->swapports ? JOYPORT_ID_PADDLES : JOYPORT_ID_JOYSTICK);
+        resources_set_int("Mouse", m->paddles);
+        applied_paddles = m->paddles * 2 + m->swapports;
+        Sys_Log("paddles: %s", m->paddles ? (m->swapports ? "mouse in port 2" : "mouse in port 1") : "off");
     }
     if (!m->diskwrite != applied_ro) {
         resources_set_int("AttachDevice8d0Readonly", !m->diskwrite);
@@ -527,6 +565,8 @@ static void apply_media(int start)
 static void power_on(void)
 {
     struct SysMenu *m = &amic64_menu;
+
+    amic64_fasttape_reset();
     media_launchers(m);
     disk_set_follow();                       /* before the game's name: a set goes by its first disk */
     game_prefs_apply();
@@ -553,6 +593,13 @@ static void power_on(void)
     } else if (m->diska[0]) {
         strcpy(applied[1], m->diska);        /* autostart attaches it */
         apply_media(1);
+        /* .d64 only: on the PC test the protected .g64 originals (Gunship, Times of Lore) hang with it,
+           and the others gain nothing (17 Dec 2026) */
+        if (m->truedrive && m->fastload && amic64_drive_roms() && strlen(m->diska) > 4
+            && word_is(m->diska + strlen(m->diska) - 4, ".d64")) {
+            amic64_fastboot_arm();           /* the first file through the virtual drive (amic64_autostart.c) */
+            Sys_Log("power on: fast first load");
+        }
         autostart_autodetect(m->diska, NULL, 0, AUTOSTART_MODE_RUN);
         Sys_Log("power on: disk %s", m->diska);
     } else if (m->tape[0]) {
@@ -782,6 +829,7 @@ void amic64_menu_run(void)
             if (gb64_set >= 0 && m->model == gb64_set) m->model = gb64_user;   /* the user's model, not GameBase64's */
             copy_settings(&global, m);
             if (save_file(m, prefs_name, "prefs")) {
+                saved_paddles = m->paddles;
                 strcpy(m->prefs, prefs_name);
                 say("Prefs saved.");
             } else say("Prefs: could not write the file.");
@@ -973,6 +1021,15 @@ static void media_launchers(struct SysMenu *m)
         if (launcher_game(f, game)) {
             f[0] = 0;
             strcpy(media_field(m, media_kind(game)), game);
+        } else if (f[0] && k != 2 && media_kind(f) != k) {
+            /* a file loaded into the wrong slot (17 Dec 2026, A1200: a .d64 picked with the Cart's
+               Load went in as a cartridge, READY): it goes where its kind belongs. The Program
+               slot takes anything (autostart). */
+            int to = media_kind(f);
+            strcpy(game, f);
+            f[0] = 0;
+            strcpy(media_field(m, to), game);
+            Sys_Log("media: %s moved to the %s slot", game, to == 0 ? "cartridge" : to == 1 ? "disk" : to == 2 ? "program" : "tape");
         }
     }
 }
@@ -1049,6 +1106,7 @@ int amic64_ui_start(int argc, char **argv, char **av, int n, int *rc)
     }
     amic64_menu.rtg = rtg;
     global = amic64_menu;
+    saved_paddles = amic64_menu.paddles;
     Sys_Log("start: %s, prefs %s, %s%s", wb ? "Workbench" : "Shell", prefs_name, rtg ? "RTG" : "AGA",
             amic64_onegame ? ", ONEGAME" : "");
     if ((bad = c64_roms_bad()) != NULL) {

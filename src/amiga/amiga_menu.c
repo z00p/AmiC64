@@ -66,13 +66,15 @@ enum { M_NONE, M_LOADCART, M_LOADA, M_LOADB, M_EJECTALL, M_KEYS, M_SHOT, M_SAVE,
        M_DRV0, M_DRV1,   /* AmiC64: Drive 8 virtual / true 1541 */
        M_VIDAUTO, M_VIDPAL, M_VIDNTSC, M_TALL, M_WIDE, M_DISKWRITE, M_MODEL0, M_MODEL1, M_MODEL2, M_MODEL3,
        M_SIDQ0, M_SIDQ1, M_SIDQ2, M_CHIP0, M_CHIP1, M_P14, M_SWAP, M_LOADPRG,   /* AmiC64: SID quality, SID chip, 14-bit, ports */
-       M_LOADTAPE, M_REWIND, M_FASTTAPE, M_TAPESOUND, M_KEYEDIT, M_KEYMAPSUB, M_RTG,
+       M_LOADTAPE, M_REWIND, M_FASTTAPE, M_FASTLOAD, M_TAPESOUND, M_KEYEDIT, M_KEYMAPSUB, M_RTG,
        M_SCAN0, M_SCAN1, M_SCAN2, M_SCAN3, M_SCAN4, M_SCAN5, M_SCAN6,
        M_SSAVE1, M_SSAVE2, M_SSAVE3, M_SSAVE4, M_SLOAD1, M_SLOAD2, M_SLOAD3, M_SLOAD4,   /* save states (1.4) */
        M_AUTOTAPE,   /* auto-start tapes (1.5) */
        M_HDMISOUND,  /* HDMI sound through AHI (RTG screen) */
        M_TONE0, M_TONE1, M_TONE2,   /* Sound tone, Paula and HDMI (hdmifilt) */
        M_LIGHT,      /* AmiC64: Display > Drive light (15 Dec 2026) */
+       M_PAL0, M_PAL1, M_PAL2,   /* AmiC64: Display > Palette (1.2) */
+       M_PADDLES,    /* AmiC64: Controls > Mouse as paddles (1.2) */
        M_AUTOVIDEO, M_GB64,   /* AmiC64: Options > PAL/NTSC from GameBase64, Import GameBase64... */
        M_REU0, M_REU1, M_REU2,   /* AmiC64: Options > RAM expansion: none, 512 KB, 16 MB */
 #ifndef NO_USBPADS
@@ -118,7 +120,7 @@ static struct Gadget *glist, *gad[G_COUNT];
 static struct Menu *menustrip;
 static APTR vi;
 static struct TextAttr topaz8 = { (STRPTR)"topaz.font", 8, 0, 0 };
-static char wintitle[96];
+static char wintitle[128];
 static const int skip_values[] = { 0, 1, 2, 3, 5 };
 static const char *skip_short[] = { "off", "1", "2", "3", "5" };
 static const char *refresh_short[] = { "all", "1/2", "1/3", "1/4" };
@@ -208,6 +210,8 @@ static struct NewMenu nm[] = {
 	{ NM_SUB, (STRPTR)"512 KB REU", NULL, CHECKIT, X(1), (APTR)M_REU1 },
 	{ NM_SUB, (STRPTR)"16 MB REU", NULL, CHECKIT, X(2), (APTR)M_REU2 },
 	{ NM_ITEM, (STRPTR)"Write disks back", NULL, CHECKIT | MENUTOGGLE, 0, (APTR)M_DISKWRITE },
+	{ NM_ITEM, (STRPTR)"Fast tape", NULL, CHECKIT | MENUTOGGLE, 0, (APTR)M_FASTTAPE },
+	{ NM_ITEM, (STRPTR)"Fast first load", NULL, CHECKIT | MENUTOGGLE, 0, (APTR)M_FASTLOAD },
 	{ NM_ITEM, NM_BARLABEL, NULL, 0, 0, NULL },
 	{ NM_ITEM, (STRPTR)"PAL/NTSC from GameBase64", NULL, CHECKIT | MENUTOGGLE, 0, (APTR)M_AUTOVIDEO },
 	{ NM_ITEM, (STRPTR)"Import GameBase64...", NULL, 0, 0, (APTR)M_GB64 },
@@ -241,6 +245,7 @@ static struct NewMenu nm[] = {
 	{ NM_SUB, (STRPTR)"Numeric pad 8 4 6 2 + 0 fire", NULL, CHECKIT, X(2), (APTR)M_JOY2 },
 	{ NM_SUB, (STRPTR)"Cursors + Right Amiga fire", NULL, CHECKIT, X(3), (APTR)M_JOY3 },
 	{ NM_ITEM, (STRPTR)"Swap joystick ports", (STRPTR)"J", CHECKIT | MENUTOGGLE, 0, (APTR)M_SWAP },
+	{ NM_ITEM, (STRPTR)"Mouse as paddles (Arkanoid...)", NULL, CHECKIT | MENUTOGGLE, 0, (APTR)M_PADDLES },
 	{ NM_ITEM, (STRPTR)"Pad 1 (Amiga port 2)", NULL, 0, 0, NULL },
 	{ NM_SUB, (STRPTR)"Normal joystick / 2-button pad", NULL, CHECKIT, X(0), (APTR)M_PAD0 },
 	{ NM_SUB, (STRPTR)"CD32 pad", NULL, CHECKIT, X(1), (APTR)M_PAD1 },
@@ -270,6 +275,10 @@ static struct NewMenu nm[] = {
 	{ NM_SUB, (STRPTR)"Blended light", NULL, CHECKIT, X(4), (APTR)M_SCAN4 },
 	{ NM_SUB, (STRPTR)"Blended", NULL, CHECKIT, X(5), (APTR)M_SCAN5 },
 	{ NM_SUB, (STRPTR)"Blended strong", NULL, CHECKIT, X(6), (APTR)M_SCAN6 },
+	{ NM_ITEM, (STRPTR)"Palette", NULL, 0, 0, NULL },
+	{ NM_SUB, (STRPTR)"VICE", NULL, CHECKIT, X(0), (APTR)M_PAL0 },
+	{ NM_SUB, (STRPTR)"Colodore", NULL, CHECKIT, X(1), (APTR)M_PAL1 },
+	{ NM_SUB, (STRPTR)"Pepto", NULL, CHECKIT, X(2), (APTR)M_PAL2 },
 	{ NM_ITEM, (STRPTR)"Drive light", NULL, CHECKIT | MENUTOGGLE, 0, (APTR)M_LIGHT },
 	{ NM_END, NULL, NULL, 0, 0, NULL }
 };
@@ -852,7 +861,8 @@ static void set_checks(struct SysMenu *m)
 	             M_JOY0 + (m->joykeys >= 0 && m->joykeys <= 3 ? m->joykeys : 0), M_PAD0 + PAD_IX(m),
 	             M_DRV0 + (m->truedrive ? 1 : 0), M_VIDAUTO + video_of(m), M_MODEL0 + model_of(m),
 	             M_SCAN0 + (m->scan > 0 && m->scan < SYS_SCANS ? m->scan : 0),
-	             M_TONE0 + (m->tone > 0 && m->tone <= 2 ? m->tone : 0)
+	             M_TONE0 + (m->tone > 0 && m->tone <= 2 ? m->tone : 0),
+	             M_PAL0 + (m->palette > 0 && m->palette <= 2 ? m->palette : 0)
 #ifndef NO_PAD2
 	             , M_P2_0 + PAD2_IX(m)
 #endif
@@ -868,6 +878,7 @@ static void set_checks(struct SysMenu *m)
 		if (id == M_AUTOVIDEO) want = m->autovideo ? 1 : 0;
 		if (id >= M_REU0 && id <= M_REU2) want = id - M_REU0 == (m->reu >= 16384 ? 2 : m->reu > 0 ? 1 : 0);
 		if (id == M_SWAP) want = m->swapports ? 1 : 0;
+		if (id == M_PADDLES) want = m->paddles ? 1 : 0;
 		if (id == M_SOUND) want = m->sound ? 1 : 0;
 		if (id == M_HIRES) want = m->hires ? 1 : 0;
 		if (id == M_TALL) want = m->tall ? 1 : 0;
@@ -875,6 +886,7 @@ static void set_checks(struct SysMenu *m)
 		if (id == M_RTG) want = m->rtg ? 1 : 0;
 		if (id == M_DISKWRITE) want = m->diskwrite ? 1 : 0;
 		if (id == M_FASTTAPE) want = m->fasttape ? 1 : 0;
+		if (id == M_FASTLOAD) want = m->fastload ? 1 : 0;
 		if (id == M_TAPESOUND) want = m->tapesound ? 1 : 0;
 		if (id == M_AUTOTAPE) want = m->autotape ? 1 : 0;
 		if (id == M_HDMISOUND) want = m->hdmisound ? 1 : 0;
@@ -1077,7 +1089,11 @@ static int open_menu(struct SysMenu *m)
 	if (!g) { close_menu(); return 0; }
 	if (!make_menus(m)) { close_menu(); return 0; }
 	/* version, credit and build time (date and hh:mm) in the title bar */
-	sprintf(wintitle, "AmiC64 1.1 beta for Amiga - core: VICE 3.10 - built %.6s %.4s", __DATE__, __DATE__ + 7);
+#ifdef AMIC64_TESTNAME   /* a test build says which one it is (cmake -DAMIC64_TESTNAME=name) */
+	sprintf(wintitle, "AmiC64 1.2 test build " AMIC64_TESTNAME " - core: VICE 3.10 - built %.6s %.4s", __DATE__, __DATE__ + 7);
+#else
+	sprintf(wintitle, "AmiC64 1.2 beta for Amiga - core: VICE 3.10 - built %.6s %.4s", __DATE__, __DATE__ + 7);
+#endif
 #ifndef NO_BIGMENU
 	if (Big_On) {   /* room at the left of the title bar for the big close gadget */
 		int n = Big_TitleWidth(OY) / (mscr->RastPort.Font ? mscr->RastPort.Font->tf_XSize : 8) + 1, l = strlen(wintitle);
@@ -1409,8 +1425,12 @@ static int menu_pick(struct SysMenu *m, struct MenuItem *item)
 	case M_DISKWRITE: m->diskwrite = checked;
 		status(checked ? "Disks: games can save to the .d64 file." : "Disks: read only (the .d64 file is never changed).");
 		break;
+	case M_FASTLOAD: m->fastload = checked;
+		status(checked ? "Fast first load: a .d64 game's first file loads at once, then the true 1541 takes over (next Power on)."
+		               : "Fast first load off: the true 1541 loads everything at its own speed.");
+		break;
 	case M_FASTTAPE: m->fasttape = checked;
-		status(checked ? "Fast tape: loading runs flat out, picture and sound paused." : "Fast tape off: tapes load at real speed.");
+		status(checked ? "Fast tape: tapes load flat out (sound off, a picture now and then)." : "Fast tape off: tapes load at real speed.");
 		break;
 	case M_TAPESOUND: m->tapesound = checked;
 		status(checked ? "Tape sound: you hear the tape while it loads at real speed." : "Tape sound off.");
@@ -1463,9 +1483,18 @@ static int menu_pick(struct SysMenu *m, struct MenuItem *item)
 	case M_GB64:
 		if (ask_file("GameBase64's database (GBC_v19.mdb)", m->gb64file, m, 4)) return SYS_MENU_GB64;
 		break;
+	case M_PAL0: case M_PAL1: case M_PAL2:
+		m->palette = id - M_PAL0;
+		status(m->palette == 1 ? "Palette: Colodore (measured from a real C64, brighter)."
+		     : m->palette == 2 ? "Palette: Pepto (the classic measured PAL colours)." : "Palette: VICE's own.");
+		break;
 	case M_LIGHT: m->drivelight = checked;
 		status(checked ? "Drive light on: red while the True 1541 works, green while the tape turns."
 		               : "Drive light off.");
+		break;
+	case M_PADDLES: m->paddles = checked;
+		status(checked ? "Mouse as paddles: any mouse (port or USB) turns the C64's paddles (port 1), buttons = fire."
+		               : "Mouse as paddles off: port 1 is a joystick again.");
 		break;
 	case M_SWAP: m->swapports = checked;
 		status(checked ? "Joystick ports swapped: Pad 1 is the C64's port 1." : "Joystick in the C64's port 2 (most games).");

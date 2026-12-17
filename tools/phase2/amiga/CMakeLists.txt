@@ -45,6 +45,7 @@ list(APPEND VICE_COMMON_SRC
 	${CMAKE_CURRENT_SOURCE_DIR}/amic64_bench.c
 	${CMAKE_CURRENT_SOURCE_DIR}/amiga_headless_stubs.c)
 
+include(${CMAKE_CURRENT_SOURCE_DIR}/../upstream.cmake)   # fixes from VICE trunk after 3.10 (off by default)
 include(${CMAKE_CURRENT_SOURCE_DIR}/../fast1541.cmake)   # the faster True 1541: patched copies of three drive files
 include(${CMAKE_CURRENT_SOURCE_DIR}/../fastcia.cmake)   # the faster CIA timer B: a patched copy of ciacore.c
 
@@ -295,6 +296,10 @@ set_property(TARGET AmiC64 PROPERTY C_STANDARD 11)
 target_include_directories(AmiC64 PRIVATE ${CMAKE_BINARY_DIR}/cfg-resid ${CMAKE_BINARY_DIR}/overlay ${INC_COMMON}
 	${VICE_SRC}/vicii ${AL})
 target_compile_definitions(AmiC64 PRIVATE HAVE_CONFIG_H=1 AMIC64_APP=1 SOUNDMENU VICE_DATADIR="PROGDIR:" VICE_DOCDIR="PROGDIR:")
+set(AMIC64_TESTNAME "" CACHE STRING "A test build's name, shown in the menu's title bar (empty: a release)")
+if(AMIC64_TESTNAME)
+	set_property(SOURCE ${AL}/amiga_menu.c APPEND PROPERTY COMPILE_DEFINITIONS AMIC64_TESTNAME="${AMIC64_TESTNAME}")
+endif()
 target_compile_options(AmiC64 PRIVATE ${OPT} ${CPUOPT})
 target_link_options(AmiC64 PRIVATE ${CPUOPT} -Wl,--wrap=setvbuf -Wl,--wrap=sysfile_load -Wl,--wrap=fopen -Wl,--wrap=zfile_fopen -Wl,--wrap=zfile_fclose   # amic64_main.c
 	-Wl,--wrap=autostart_advance)   # amic64_autostart.c

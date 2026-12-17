@@ -9,12 +9,12 @@ if(AMIC64_FASTCIA)
 		message(FATAL_ERROR "AMIC64_FASTCIA needs python3 on the build host (or -DAMIC64_FASTCIA=OFF)")
 	endif()
 	set(FASTCIA_DIR ${CMAKE_BINARY_DIR}/fastcia)
-	execute_process(COMMAND ${AMIC64_PYTHON3} -I ${CMAKE_CURRENT_LIST_DIR}/fastcia.py ${VICE_SRC} ${FASTCIA_DIR}
+	execute_process(COMMAND ${AMIC64_PYTHON3} -I ${CMAKE_CURRENT_LIST_DIR}/fastcia.py ${AMIC64_UP_ARGS} ${VICE_SRC} ${FASTCIA_DIR}
 		RESULT_VARIABLE FASTCIA_RC)
 	if(NOT FASTCIA_RC EQUAL 0)
 		message(FATAL_ERROR "fastcia.py failed: KVICE's ciacore.c changed? (-DAMIC64_FASTCIA=OFF builds without)")
 	endif()
-	set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_LIST_DIR}/fastcia.py
+	set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_LIST_DIR}/fastcia.py ${CMAKE_CURRENT_LIST_DIR}/upstream.py
 		${VICE_SRC}/core/ciacore.c)
 	set(FASTCIA_FOUND 0)
 	foreach(list_name VICE_COMMON_SRC VICE_X64_SRC)

@@ -24,6 +24,8 @@
 #include "keyboard.h"
 #include "joystick.h"
 #include "joyport.h"
+#include "mouse.h"
+#include "mouse_paddle.h"
 #include "lib.h"
 #include "log.h"
 #include "machine.h"
@@ -336,11 +338,26 @@ void video_canvas_resize(struct video_canvas_s *canvas, char resize_canvas)
     }
 }
 
+/* Display > Palette (1.2): published 16-colour tables put over VICE's first 16 entries, as KVICE does */
+static const unsigned long pal_tables[2][16] = {
+    {   /* Colodore (Philip "pepto" Timmermann, 2017) */
+        0x000000, 0xFFFFFF, 0x813338, 0x75CEC8, 0x8E3C97, 0x56AC4D, 0x2E2C9B, 0xEDF171,
+        0x8E5029, 0x553800, 0xC46C71, 0x4A4A4A, 0x7B7B7B, 0xA9FF9F, 0x706DEB, 0xB2B2B2 },
+    {   /* Pepto, PAL (2001) */
+        0x000000, 0xFFFFFF, 0x68372B, 0x70A4B2, 0x6F3D86, 0x588D43, 0x352879, 0xB8C76F,
+        0x6F4F25, 0x433900, 0x9A6759, 0x444444, 0x6C6C6C, 0x9AD284, 0x6C5EB5, 0x959595 }
+};
+static struct palette_s *pal_vice;           /* VICE's palette, as it last gave it */
+static int pal_applied = -1;
+
 int video_canvas_set_palette(struct video_canvas_s *canvas, struct palette_s *palette)
 {
     unsigned int i;
+    int p = amic64_menu.palette > 0 && amic64_menu.palette <= 2 ? amic64_menu.palette : 0;
 
     canvas->palette = palette;
+    pal_vice = palette;
+    pal_applied = p;
     if (palette == NULL) {
         return 0;
     }
@@ -351,6 +368,11 @@ int video_canvas_set_palette(struct video_canvas_s *canvas, struct palette_s *pa
         pal_rgb[i][0] = palette->entries[i].red;
         pal_rgb[i][1] = palette->entries[i].green;
         pal_rgb[i][2] = palette->entries[i].blue;
+        if (p > 0 && i < 16) {
+            pal_rgb[i][0] = (uint8_t)(pal_tables[p - 1][i] >> 16);
+            pal_rgb[i][1] = (uint8_t)(pal_tables[p - 1][i] >> 8);
+            pal_rgb[i][2] = (uint8_t)pal_tables[p - 1][i];
+        }
         if (disp_open) {
             Sys_SetPaletteEntry((int)i, pal_rgb[i][0], pal_rgb[i][1], pal_rgb[i][2]);
         }
@@ -662,6 +684,21 @@ void vsyncarch_presync(void)
     }
     /* Pad 1 (Amiga port 2, plus the keyboard as joystick) in the C64's port 2, or port 1 when swapped;
        Pad 2 (Amiga port 1) in the other. The bits are VICE's (up 1, down 2, left 4, right 8, fire 16). */
+    {                                        /* Mouse as paddles (1.2): VICE's paddles read the moves */
+        int dx, dy;
+        unsigned b;
+        static unsigned b_prev;
+
+        Sys_ReadMouse(amic64_menu.paddles, &dx, &dy, &b);
+        if (dx || dy) {
+            mouse_move((float)dx, (float)-dy);
+        }
+        if (b != b_prev) {
+            paddles_button_left((b & 1) != 0);
+            paddles_button_right((b & 2) != 0);
+            b_prev = b;
+        }
+    }
     joy = (Sys_ReadJoystick() | key_joy) & 0x1f;
     {
         unsigned j1 = amic64_menu.pad2 > SYS_PAD2_NONE ? Sys_Pad2Bits & 0x1f : 0;
@@ -760,7 +797,25 @@ static void amic64_audio_frame(void)
    by themselves, for WinUAE and the A1200), AMIC64_SNAP=n saves the picture at frame n as
    PROGDIR:snap-<n>.png */
 static long test_frames = -1, test_snap = -1, rec_secs = -1, test_help = -1, test_save = -1, test_load = -1, test_ffwd = -1;
-static int test_read = 0, was_warp = 0;
+static int test_read = 0, was_warp = 0, tape_fast_was = 0;
+
+/* Power ON (17 Dec 2026): fast tape left on from the last game ends here, before VICE's autostart
+   sets warp for the next load (A1200: it ran on from California Games into Leader Board's start).
+   Warp goes off too, so the autostart finds it off and puts it back off when it finishes. */
+void amic64_fasttape_reset(void)
+{
+    amic64_tape_reset();
+    if (tape_fast_was) {
+        Sys_Log("fast tape off at power on");
+        tape_fast_was = 0;
+    }
+    if (ffwd_on && !ffwd_key) {
+        ffwd_on = 0;
+        vsync_set_warp_mode(0);
+        Sys_OsdRelease(">>");
+        Sys_Log("fast-forward off at power on");
+    }
+}
 static char test_keys[256];                  /* AMIC64_KEYS: "frame:rawkey(hex):1|0,..." pressed as the keyboard would */
 static const char *test_kp;
 
@@ -830,6 +885,10 @@ void vsyncarch_postsync(void)
     if (test_kp) {
         test_keys_run();
     }
+    amic64_fastboot_poll();
+    if (amic64_canvas != NULL && pal_vice != NULL && pal_applied != (amic64_menu.palette > 0 && amic64_menu.palette <= 2 ? amic64_menu.palette : 0)) {
+        video_canvas_set_palette(amic64_canvas, pal_vice);   /* Display > Palette changed */
+    }
     if (frame_no == test_save) {
         state_req = 1;
     }
@@ -839,8 +898,16 @@ void vsyncarch_postsync(void)
     if (test_ffwd >= 0 && (frame_no == test_ffwd || frame_no == test_ffwd + 250)) {
         ffwd_key = frame_no == test_ffwd;
     }
-    if (ffwd_key != ffwd_on) {               /* fast-forward starts or ends: VICE's warp, ">>" over the picture */
-        ffwd_on = ffwd_key;
+    {   /* fast tape (17 Dec 2026): F9's fast-forward also runs by itself while the tape plays */
+        int tape_fast = amic64_menu.fasttape && amic64_tape_moving();
+        int want = ffwd_key || tape_fast;
+
+        if (tape_fast != tape_fast_was) {
+            Sys_Log("fast tape %s at frame %ld", tape_fast ? "on" : "off", frame_no);
+            tape_fast_was = tape_fast;
+        }
+        if (want != ffwd_on) {               /* fast-forward starts or ends: VICE's warp, ">>" over the picture */
+        ffwd_on = want;
         vsync_set_warp_mode(ffwd_on);
         if (ffwd_on) {
             Sys_OsdHold(">>");
@@ -855,6 +922,13 @@ void vsyncarch_postsync(void)
             unsigned long ms = (Sys_Micros() - ffwd_t0) / 1000;
             Sys_Log("fast-forward off at frame %ld: %ld frames in %lu ms (%lu%% of real speed)", frame_no, frame_no - ffwd_f0, ms,
                     ms ? (unsigned long)(frame_no - ffwd_f0) * 2000UL / ms : 0UL);
+        }
+        } else if (ffwd_on && !vsync_get_warp_mode()) {
+            /* VICE's autostart puts warp back as it found it when it finishes, which for a tape is
+               just after the loader starts: fast tape keeps it on (A1200 17 Dec 2026: Last Ninja 2
+               ran 111 s of its load at real speed) */
+            vsync_set_warp_mode(1);
+            Sys_Log("fast-forward: warp back on at frame %ld", frame_no);
         }
     }
     if (vsync_get_warp_mode()) {

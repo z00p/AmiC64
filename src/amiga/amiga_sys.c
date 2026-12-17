@@ -29,7 +29,7 @@
 #include <stdarg.h>
 
 unsigned long __stack = 256 * 1024;   /* libnix: enlarge the stack at start */
-static const char ver[] __attribute__((used)) = "AmiC64 1.1 beta (VICE 3.10; Amiga layer from Arnold 2.2), GPL-2.0";
+static const char ver[] __attribute__((used)) = "AmiC64 1.2 beta (VICE 3.10; Amiga layer from Arnold 2.2), GPL-2.0";
 
 /* ---- diagnostic log ----
  * Buffered (15 Dec 2026): with the drawer on the NAS every flushed line was a network write of
@@ -226,6 +226,14 @@ static UWORD *blankptr;
 static UWORD keyq[KQ], keyqual[KQ];
 static int kq_head, kq_tail;
 static int quit_requested;
+/* AmiC64 (17 Dec 2026, 1.2): "Mouse as paddles" reads the mouse through Intuition, so any mouse moves
+ * the paddles: one in a port or a USB one under Poseidon (both arrive as input events). Only while
+ * wanted: IDCMP_MOUSEMOVE with DELTAMOVE (the move of each event, so the pointer's screen edge
+ * doesn't stop it) and ReportMouse on our window; the buttons come as IDCMP_MOUSEBUTTONS. */
+static long mouse_dx, mouse_dy;
+static unsigned mouse_btn;
+static struct Window *mouse_win;
+static int mouse_on;
 
 /* c2p tables: bit p of a pixel goes to bit 8*p (planes 0-3) or 8*(p-4) (4-7) */
 static ULONG c2p_lo[256], c2p_hi[256];
@@ -2075,6 +2083,15 @@ int Sys_Poll(void)
 	if (!win) return 1;
 	while ((msg = (struct IntuiMessage *)GetMsg(win->UserPort))) {
 		if (msg->Class == IDCMP_INACTIVEWINDOW) inactive = 1;
+		if (msg->Class == IDCMP_MOUSEMOVE && mouse_on) { mouse_dx += msg->MouseX; mouse_dy += msg->MouseY; }
+		if (msg->Class == IDCMP_MOUSEBUTTONS) {
+			switch (msg->Code) {
+			case SELECTDOWN: mouse_btn |= 1; break;
+			case SELECTUP: mouse_btn &= ~1u; break;
+			case MENUDOWN: mouse_btn |= 2; break;
+			case MENUUP: mouse_btn &= ~2u; break;
+			}
+		}
 		/* 0x78+: mouse wheel and buttons, not keys. A held key's auto-repeat events (a
 		 * second "down" for the same key) are dropped here: the key stays down until its
 		 * key-up, so a held fire or direction can't be disturbed by them and they can't
@@ -2098,6 +2115,30 @@ int Sys_Poll(void)
 }
 
 void Sys_RequestQuit(void) { quit_requested = 1; }
+
+void Sys_ReadMouse(int want, int *dx, int *dy, unsigned *buttons)
+{
+	want = want && win != NULL;
+	if (win != mouse_win || want != mouse_on) {   /* a new window (display reopened) or switched */
+		if (win) {
+			ULONG idcmp = IDCMP_RAWKEY | IDCMP_MOUSEBUTTONS | IDCMP_EXTENDEDMOUSE | IDCMP_INACTIVEWINDOW;
+			if (want) {
+				idcmp |= IDCMP_MOUSEMOVE | IDCMP_DELTAMOVE;
+				SetMouseQueue(win, 32);   /* a USB mouse reports every few ms: none dropped in a frame */
+			}
+			ModifyIDCMP(win, idcmp);
+			ReportMouse(want ? TRUE : FALSE, win);
+			Sys_Log("mouse: %s", want ? "reported (Mouse as paddles)" : "not reported");
+		}
+		mouse_win = win;
+		mouse_on = want;
+		mouse_dx = mouse_dy = 0;
+	}
+	*dx = (int)mouse_dx;
+	*dy = (int)mouse_dy;
+	mouse_dx = mouse_dy = 0;
+	*buttons = want ? mouse_btn : 0;
+}
 
 int Sys_GetKey(int *rawcode, int *down, int *qualifier)
 {

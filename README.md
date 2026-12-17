@@ -58,6 +58,8 @@ Screenshots from VICE's x64, the core AmiC64 runs. Games are their makers' own; 
 - `tools/phase2/fast1541.py`, `fastcia.py`: build-time patches for a faster True 1541 and faster CIA
   timers, exact to the cycle. They write patched copies of a few VICE files into the build
   directory; KVICE itself stays unchanged.
+- `tools/phase2/upstream.py`: six fixes from VICE after 3.10 (CIA timers and TOD, the 1541's VIA1),
+  applied the same way (`AMIC64_UPSTREAM`, on by default).
 - `tools/menu`: the icon and logo makers.
 
 ## Building

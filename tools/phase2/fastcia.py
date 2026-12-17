@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""fastcia.py <vice src> <out dir> [stats|probe]: a build-dir copy of KVICE's core/ciacore.c in which
+"""fastcia.py [--up <dir>] <vice src> <out dir> [stats|probe]: a build-dir copy of KVICE's core/ciacore.c in which
 timer B leaves out its idle underflow alarms, as VICE already does for timer A. KVICE stays untouched.
 
 Why: some games start a CIA timer with a tiny period and its interrupt enabled and never read the ICR
@@ -43,12 +43,21 @@ census = stock behaviour, counts each CIA's timer alarms by the reason the next 
 import os
 import sys
 
-src, out = sys.argv[1], sys.argv[2]
-mode = sys.argv[3] if len(sys.argv) > 3 else ""
+args = sys.argv[1:]
+up = None   # --up <dir>: upstream.py's patched copies, read in place of KVICE's files they cover
+if "--up" in args:
+    i = args.index("--up")
+    up = args[i + 1]
+    del args[i:i + 2]
+    if not os.path.isdir(up):
+        sys.exit("fastcia.py: --up %s: no such folder (run upstream.py first)" % up)
+src, out = args[0], args[1]
+mode = args[2] if len(args) > 2 else ""
 if mode not in ("", "stats", "probe", "census"):
     sys.exit("fastcia.py: unknown mode " + mode)
 os.makedirs(out, exist_ok=True)
-c = open(os.path.join(src, "core", "ciacore.c"), newline="").read()
+cia_base = up if up is not None and os.path.exists(os.path.join(up, "core", "ciacore.c")) else src
+c = open(os.path.join(cia_base, "core", "ciacore.c"), newline="").read()
 NL = "\r\n" if "\r\n" in c else "\n"
 
 

@@ -35,6 +35,7 @@ int  Sys_GetKey(int *rawcode, int *down, int *qualifier);  /* 1 while key events
 #define SYS_JOY_FIRE1 0x10
 #define SYS_JOY_FIRE2 0x20
 unsigned Sys_ReadJoystick(void);   /* port 2 (the joystick port) */
+void Sys_ReadMouse(int want, int *dx, int *dy, unsigned *buttons);   /* AmiC64: any mouse (port or USB), the move since the last call; buttons 1 left, 2 right; want 0 stops the reports */
 unsigned long Sys_JoyRaw(int port); /* last lowlevel.library ReadJoyPort value (KEYLOG) */
 
 /* Sound: Paula, channels 0 (left) and 1 (right), 8-bit, one block per frame.
@@ -100,6 +101,7 @@ struct SysMenu {
 	int diskwrite;           /* write changed disks back to their .dsk files (22 Oct 2026) */
 	char tape[SYS_PATH];     /* tape (.cdt) in the cassette deck (24 Oct 2026) */
 	int fasttape;            /* Fast tape: no drawing or 50 Hz wait while the tape plays */
+	int fastload;            /* AmiC64: the True 1541 game's first file through the virtual drive (17 Dec 2026) */
 	int tapesound;           /* Tape sound: the tape signal is audible at real speed (25 Oct 2026) */
 	int tape_rewind;         /* set by the menu: rewind the tape on Continue / Reset */
 	char tapepos[32];        /* "Tape 3/5  " for the status line (host fills it) */
@@ -123,6 +125,8 @@ struct SysMenu {
 	int sidchip;             /* SID chip: 0 6581, 1 8580 */
 	int paula14;             /* Paula 14-bit (4 channels), the default */
 	int drivelight;          /* AmiC64: the drive 8 / tape light in the picture's corner (on by default) */
+	int palette;             /* AmiC64: 0 VICE's own, 1 Colodore, 2 Pepto (17 Dec 2026, 1.2) */
+	int paddles;             /* AmiC64: the mouse (Amiga port 1) as the C64's two paddles (1.2) */
 	int autovideo;           /* AmiC64: PAL or NTSC as GameBase64 has the game (PROGDIR:GameBase64.db), on by default */
 	char gb64file[SYS_PATH]; /* AmiC64: the GameBase64 .mdb picked by Import GameBase64 */
 	int reu;                 /* AmiC64: the RAM expansion (REU) in KB, 0 = none (on Power ON) */
