@@ -12,6 +12,16 @@ AmiC64 is a Commodore 64 emulator for AGA and RTG Amigas. It is VICE
 menu, AGA and RTG screens, Paula or AHI sound and joystick pads. This is
 its third beta.
 
+Highlights
+----------
+- Accurate: VICE's x64 at its heart, with a whole True 1541 drive for
+  fast loaders and copy-protected originals.
+- Sounds like a real SID: reSID at twice the rate, 6581 or 8580, through
+  Paula 14-bit or AHI.
+- Easy to use: a proper menu, settings per game, save states, CD32 and
+  USB pads, and fast tape and disk loading so you're not left waiting.
+- Full speed on a PiStorm A1200, on AGA or RTG.
+
 New in 1.2 beta
 ---------------
 - Fast tape: tapes load flat out while the tape plays, then drop back
