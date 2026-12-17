@@ -10,6 +10,43 @@ Downloads are on the [Releases](https://github.com/z00p/AmiC64/releases) page an
 (misc/emu/AmiC64_Emu68.lha). The user guide is [Docs/ReadMe.txt](Docs/ReadMe.txt). The C64's ROMs are not
 included: the guide lists the files and their checksums.
 
+## What it runs
+
+The classics, and the new games the C64 scene is still putting out. Disks, tapes, cartridges
+(OneLoad64 included) and programs; True 1541 for fast loaders and copy-protected disks.
+
+**Classics**
+
+<table>
+<tr>
+<td><img src="Docs/screens/classic-ikplus.png" width="260" alt="IK+"><br>IK+ (1987)</td>
+<td><img src="Docs/screens/classic-giana.png" width="260" alt="The Great Giana Sisters"><br>The Great Giana Sisters (1987)</td>
+<td><img src="Docs/screens/classic-wizball.png" width="260" alt="Wizball"><br>Wizball (1987)</td>
+</tr>
+<tr>
+<td><img src="Docs/screens/classic-turrican2.png" width="260" alt="Turrican II"><br>Turrican II (1991)</td>
+<td><img src="Docs/screens/classic-creatures2.png" width="260" alt="Creatures II"><br>Creatures II (1992)</td>
+<td><img src="Docs/screens/classic-mayhem.png" width="260" alt="Mayhem in Monsterland"><br>Mayhem in Monsterland (1993)</td>
+</tr>
+</table>
+
+**New games**
+
+<table>
+<tr>
+<td><img src="Docs/screens/modern-samsjourney.png" width="260" alt="Sam's Journey"><br>Sam's Journey (2020)</td>
+<td><img src="Docs/screens/modern-sherwood.png" width="260" alt="Sherwood"><br>Sherwood (2021)</td>
+<td><img src="Docs/screens/modern-hessian.png" width="260" alt="Hessian"><br>Hessian (2019)</td>
+</tr>
+<tr>
+<td><img src="Docs/screens/modern-wolfling.png" width="260" alt="Wolfling"><br>Wolfling (2020)</td>
+<td><img src="Docs/screens/modern-knightsslimes.png" width="260" alt="Knights &amp; Slimes"><br>Knights &amp; Slimes (2022)</td>
+<td><img src="Docs/screens/modern-bearessentials.png" width="260" alt="The Bear Essentials"><br>The Bear Essentials (2017)</td>
+</tr>
+</table>
+
+Screenshots from VICE's x64, the core AmiC64 runs. Games are their makers' own; none come with AmiC64.
+
 ## Layout
 
 - `src/amic64`: the emulator's Amiga side (start-up, menu actions, display and sound hooks, save
