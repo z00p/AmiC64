@@ -48,6 +48,8 @@ list(APPEND VICE_COMMON_SRC
 include(${CMAKE_CURRENT_SOURCE_DIR}/../upstream.cmake)   # fixes from VICE trunk after 3.10 (off by default)
 include(${CMAKE_CURRENT_SOURCE_DIR}/../fast1541.cmake)   # the faster True 1541: patched copies of three drive files
 include(${CMAKE_CURRENT_SOURCE_DIR}/../fastcia.cmake)   # the faster CIA timer B: a patched copy of ciacore.c
+include(${CMAKE_CURRENT_SOURCE_DIR}/../keyscan.cmake)   # CIA 1 port reads without the matrix walk when no key is down: a patched copy of c64cia1.c
+include(${CMAKE_CURRENT_SOURCE_DIR}/../cartfast.cmake)   # cartridge ROM reads without the slot getter calls: patched copies of c64cartmem.c and nine cart files
 
 # AmigaDOS '>' catches stdout only, and libnix printf may lack %llx: a build-dir copy of the
 # frames hash code prints to stdout with the hash as two 32-bit halves (same digits as the PC)
@@ -68,6 +70,7 @@ endforeach()
 list(APPEND VICE_X64SC_SRC
 	${VICE_SRC}/c64/c64cpusc.c ${VICE_SRC}/c64/c64memsc.c ${VICE_SRC}/c64/c64scmodel.c ${VICE_SRC}/c64/c64sc-stubs.c
 	${CMAKE_CURRENT_SOURCE_DIR}/../x64sc_stubs.c)
+include(${CMAKE_CURRENT_SOURCE_DIR}/../vicdiv.cmake)   # VIC-II raster position without 64-bit divisions (after the x64sc list)
 
 # KVICE gave the memory handlers (read_func_t / store_func_t in mem.h) register parameters, PARAMREG(d0/d1)
 # (paramreg.h, __asm("d0") on the Amiga gcc), and changed c64mem.c to match; upstream c64memsc.c was not
@@ -230,9 +233,14 @@ endif()
 # (src/amiga/SOURCE.txt), built as a library with Arnold's own flags.
 set(AMIC64_SRC_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../../src)
 set(AL ${AMIC64_SRC_DIR}/amiga)
-add_library(amigalayer STATIC ${AL}/amiga_sys.c ${AL}/amiga_audio.c ${AL}/amiga_audrec.c ${AL}/amiga_joy.c ${AL}/screenshot.c
+# the build's date and time (the menu's title bar, the log): __DATE__ in a file that is touched, so compiled,
+# at every build. In amiga_menu.c it was the day that file last changed ("built Dec 20" on 23 Dec 2026)
+file(WRITE ${CMAKE_BINARY_DIR}/app/built.c "const char Sys_Built[] = __DATE__ \" \" __TIME__;\n")
+add_custom_target(built_now COMMAND ${CMAKE_COMMAND} -E touch ${CMAKE_BINARY_DIR}/app/built.c)
+add_library(amigalayer STATIC ${CMAKE_BINARY_DIR}/app/built.c ${AL}/amiga_sys.c ${AL}/amiga_audio.c ${AL}/amiga_audrec.c ${AL}/amiga_joy.c ${AL}/screenshot.c
 	${AL}/amiga_menu.c ${AL}/amiga_bigmenu.c ${AL}/amiga_bigdata.c ${AL}/amiga_logo.c ${AL}/amiga_wb.c ${AL}/amiga_keymap.c ${AL}/keymaplogic.c
 	${AL}/rtgfw/src/rtgfw.c ${AL}/rtgfw/src/rtg_conv.c ${AL}/rtgfw/src/rtg_mode.c)
+add_dependencies(amigalayer built_now)
 target_include_directories(amigalayer PRIVATE ${AL} ${AL}/rtgfw/src ${AL}/rtgfw/include)
 target_compile_definitions(amigalayer PRIVATE SOUNDMENU)
 target_compile_options(amigalayer PRIVATE ${CPUOPT} -O2 -fomit-frame-pointer -fcommon -w)
@@ -288,10 +296,17 @@ foreach(hot c64/cart/c64cartmem.c c64/cart/c64carthooks.c c64/cart/generic.c c64
 	list(REMOVE_ITEM COLD_SRC ${VICE_SRC}/${hot})
 endforeach()
 set_property(SOURCE ${COLD_SRC} APPEND PROPERTY COMPILE_OPTIONS -Os)
+# reSID (20 Dec 2026, tools/sidbench): its asserts off and GCC's expensive optimisations back on, for
+# reSID only. On the A1200 that is 11-24% off reSID's time (6581 at the HQ rate: 1,575 -> 1,395 us a
+# C64 frame; 8580: 2,033 -> 1,735), and the output is the same sample for sample (sidbench's hash, both
+# models, both rates). The rest of AmiC64 keeps -fno-expensive-optimizations.
+set_property(SOURCE ${APP_RESID} APPEND PROPERTY COMPILE_OPTIONS -fexpensive-optimizations)
+set_property(SOURCE ${APP_RESID} APPEND PROPERTY COMPILE_DEFINITIONS NDEBUG)
 add_executable(AmiC64 ${APP_COMMON} ${VICE_X64_SRC} ${APP_RESID}
 	${AMIC64_SRC_DIR}/amic64/amic64_host.c ${AMIC64_SRC_DIR}/amic64/amic64_main.c
 	${AMIC64_SRC_DIR}/amic64/amic64_ui.c ${AMIC64_SRC_DIR}/amic64/amic64_status.c ${AMIC64_SRC_DIR}/amic64/amic64_diskcache.c
-	${AMIC64_SRC_DIR}/amic64/amic64_gb64.c ${AMIC64_SRC_DIR}/amic64/amic64_autostart.c)
+	${AMIC64_SRC_DIR}/amic64/amic64_gb64.c ${AMIC64_SRC_DIR}/amic64/amic64_autostart.c
+	${AMIC64_SRC_DIR}/amic64/amic64_split.c)
 set_property(TARGET AmiC64 PROPERTY C_STANDARD 11)
 target_include_directories(AmiC64 PRIVATE ${CMAKE_BINARY_DIR}/cfg-resid ${CMAKE_BINARY_DIR}/overlay ${INC_COMMON}
 	${VICE_SRC}/vicii ${AL})
@@ -302,6 +317,28 @@ if(AMIC64_TESTNAME)
 endif()
 target_compile_options(AmiC64 PRIVATE ${OPT} ${CPUOPT})
 target_link_options(AmiC64 PRIVATE ${CPUOPT} -Wl,--wrap=setvbuf -Wl,--wrap=sysfile_load -Wl,--wrap=fopen -Wl,--wrap=zfile_fopen -Wl,--wrap=zfile_fclose   # amic64_main.c
-	-Wl,--wrap=autostart_advance)   # amic64_autostart.c
+	-Wl,--wrap=autostart_advance    # amic64_autostart.c
+	-Wl,--wrap=alarm_new -Wl,--wrap=tick_now -Wl,--wrap=sound_flush)           # amic64_split.c (AMIC64_SPLIT only)
 target_link_libraries(AmiC64 PRIVATE amigalayer z m)
+option(AMIC64_DRIVESPLIT "Test builds: AMIC64_SPLIT also times the True 1541 (drivecpu_execute, rotation_rotate_disk)" OFF)
+option(AMIC64_ROTX2 "Test builds: the True 1541 read circuit run twice on demand, AMIC64_ROTX2=s|2 (amic64_rotx2.c)" OFF)
+if(AMIC64_ROTX2 AND AMIC64_DRIVESPLIT)
+	message(FATAL_ERROR "AMIC64_ROTX2 and AMIC64_DRIVESPLIT both wrap rotation_rotate_disk: pick one")
+endif()
+if(AMIC64_ROTX2)
+	target_sources(AmiC64 PRIVATE ${AMIC64_SRC_DIR}/amic64/amic64_rotx2.c)
+	if(AMIC64_FAST1541)   # AMIC64_CELL=0: VICE's read passes (fast1541's rotation.c only)
+		set_property(SOURCE ${FAST1541_DIR}/rotation.c APPEND PROPERTY COMPILE_DEFINITIONS AMIC64_CELL_SWITCH)
+	endif()
+	target_link_options(AmiC64 PRIVATE -Wl,--wrap=rotation_rotate_disk)
+endif()
+option(AMIC64_DRVBENCH "Test builds: AMIC64_DRVBENCH=n times the 1541's CPU at frame n, then quits (amic64_drvbench.c)" OFF)
+if(AMIC64_DRVBENCH)
+	target_sources(AmiC64 PRIVATE ${AMIC64_SRC_DIR}/amic64/amic64_drvbench.c)
+	target_link_options(AmiC64 PRIVATE -Wl,--wrap=drive_cpu_execute_all)
+endif()
+if(AMIC64_DRIVESPLIT)
+	set_property(SOURCE ${AMIC64_SRC_DIR}/amic64/amic64_split.c APPEND PROPERTY COMPILE_DEFINITIONS AMIC64_DRIVESPLIT)
+	target_link_options(AmiC64 PRIVATE -Wl,--wrap=drivecpu_execute -Wl,--wrap=rotation_rotate_disk)
+endif()
 

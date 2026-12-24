@@ -26,6 +26,7 @@
 #include "joyport.h"
 #include "mouse.h"
 #include "mouse_paddle.h"
+#include "mouse_1351.h"
 #include "lib.h"
 #include "log.h"
 #include "machine.h"
@@ -103,6 +104,13 @@ static unsigned long busy_over = 0;          /* frames whose work was over the 1
 static long busy_long_f[BUSY_LONG_N];
 static unsigned long busy_long_us[BUSY_LONG_N];
 static int busy_long_n = 0;
+/* AMIC64_SPLIT=1: the paced frames' work in three parts, logged at quit (two more clock reads a frame) */
+static int split_on = -1;
+static unsigned long split_t1, split_emu, split_snd, split_show, split_n;
+static unsigned long split_t0, split_vice, split_in, split_mid, split_out;
+extern unsigned long amic64_split_frames;
+extern int amic64_flush_host;                /* amic64_split.c: the frame-end flush always runs */   /* amic64_split.c: VICE's frame by alarm */
+void amic64_split_report(unsigned long frames, unsigned long vice_us);
 
 static int rec_used = 0;                     /* a recording was made: save it at quit */
 
@@ -130,6 +138,14 @@ static void amic64_close(void)
 
         Sys_Log("speed: %lu paced frames, work avg %lu us, max %lu us (of %d)", busy_n, busy_sum / busy_n, busy_max, C64_FRAME_US);
         Sys_Log("speed: %lu frames over %d us, the worst at frame %ld", busy_over, C64_FRAME_US, busy_max_f);
+        if (split_n) {
+            Sys_Log("split: emulation %lu us, sound (SID) %lu us, display %lu us a frame (%lu frames)",
+                    split_emu / split_n, split_snd / split_n, split_show / split_n, split_n);
+            Sys_Log("split: of the emulation, VICE's frame %lu us, input (presync) %lu us, presync to sound %lu us",
+                    split_vice / split_n, split_in / split_n, split_mid / split_n);
+            Sys_Log("split: of the sound, the block out to Paula (amic64_audio_frame) %lu us", split_out / split_n);
+            amic64_split_report(amic64_split_frames, split_vice / split_n);
+        }
         for (i = 0; i < busy_long_n; i++) {
             Sys_Log("speed: long frame %ld: %lu us", busy_long_f[i], busy_long_us[i]);
         }
@@ -238,6 +254,7 @@ static int amic64_open(video_canvas_t *c)
             Sys_Audio14 = b14 != 0;
         }
     }
+    Sys_AudioMono = 1;                       /* VICE's sound is mono (amiga_audio.c: one side, copied) */
     Sys_SetPacing(timer, fus);
     /* RTG with Paula: frames on the E-clock, not tied to the HDMI refresh (Arnold's rule: Paula sets the rate) */
     Sys_PaceLock = 0;
@@ -638,7 +655,7 @@ void amic64_host_keys_reset(void)
 static long frame_no = 0;
 
 
-void vsyncarch_presync(void)
+static void presync_body(void)
 {
     int code, down, qual;
     unsigned joy;
@@ -690,12 +707,17 @@ void vsyncarch_presync(void)
         static unsigned b_prev;
 
         Sys_ReadMouse(amic64_menu.paddles, &dx, &dy, &b);
-        if (dx || dy) {
-            mouse_move((float)dx, (float)-dy);
+        if (dx || dy) {                      /* the paddles turn with -dy; a 1351 takes screen moves, down = +dy */
+            mouse_move((float)dx, (float)(amic64_menu.paddles == 2 ? dy : -dy));
         }
         if (b != b_prev) {
-            paddles_button_left((b & 1) != 0);
-            paddles_button_right((b & 2) != 0);
+            if (amic64_menu.paddles == 2) {  /* 1351 (1.2.1): left = fire, right = up, as on the real mouse */
+                mouse_1351_button_left((b & 1) != 0);
+                mouse_1351_button_right((b & 2) != 0);
+            } else {
+                paddles_button_left((b & 1) != 0);
+                paddles_button_right((b & 2) != 0);
+            }
             b_prev = b;
         }
     }
@@ -713,6 +735,20 @@ void vsyncarch_presync(void)
             joy1_prev = j1;
         }
     }
+}
+
+void vsyncarch_presync(void)                 /* AMIC64_SPLIT times the input part apart from VICE's frame */
+{
+    if (split_on > 0 && busy_t0 != 0) {
+        unsigned long t = Sys_Micros();
+
+        split_vice += t - busy_t0;
+        presync_body();
+        split_t0 = Sys_Micros();
+        split_in += split_t0 - t;
+        return;
+    }
+    presync_body();
 }
 
 /* Before a disk swap (16 Dec 2026): the emulation stops while the disk is read and put in the drive,
@@ -796,7 +832,7 @@ static void amic64_audio_frame(void)
 /* test switches (AmigaDOS variables, read once): AMIC64_FRAMES=n quits after n frames (runs that end
    by themselves, for WinUAE and the A1200), AMIC64_SNAP=n saves the picture at frame n as
    PROGDIR:snap-<n>.png */
-static long test_frames = -1, test_snap = -1, rec_secs = -1, test_help = -1, test_save = -1, test_load = -1, test_ffwd = -1;
+static long test_frames = -1, test_snap = -1, rec_secs = -1, test_help = -1, test_save = -1, test_load = -1, test_ffwd = -1, test_stall = -1;
 static int test_read = 0, was_warp = 0, tape_fast_was = 0;
 
 /* Power ON (17 Dec 2026): fast tape left on from the last game ends here, before VICE's autostart
@@ -865,6 +901,7 @@ void vsyncarch_postsync(void)
         test_snap = amic64_env("AMIC64_SNAP");
         rec_secs = amic64_env("AMIC64_REC");
         test_help = amic64_env("AMIC64_HELPAT");   /* test: press Help at this frame (the menu, for remote checks) */
+        test_stall = amic64_env("AMIC64_STALLTEST");
         test_save = amic64_env("AMIC64_SAVEAT");   /* test: save state 1 at this frame */
         test_load = amic64_env("AMIC64_LOADAT");   /* test: load state 1 at this frame */
         test_ffwd = amic64_env("AMIC64_FFWDAT");   /* test: hold F9 (fast-forward) for 250 frames from this frame */
@@ -982,8 +1019,32 @@ void vsyncarch_postsync(void)
         Sys_PacingRestart();
         Sys_Log("pacing: restarted at frame %ld (settled after a start)", frame_no);
     }
+    if (split_on < 0) {
+        split_on = getenv("AMIC64_SPLIT") != NULL;
+    }
+    amic64_split_frames++;
+    if (split_on && busy_t0 != 0) {
+        split_t1 = Sys_Micros();
+    }
+    Sys_StallStage(2);
+    amic64_flush_host = 1;
     sound_flush();                           /* this frame's samples into the FIFO */
+    amic64_flush_host = 0;
+    if (split_on && busy_t0 != 0) {
+        split_out -= Sys_Micros();
+    }
     amic64_audio_frame();
+    if (split_on && busy_t0 != 0) {
+        unsigned long t2 = Sys_Micros();
+
+        split_out += t2;
+
+        split_emu += split_t1 - busy_t0;
+        split_mid += split_t0 ? split_t1 - split_t0 : 0;
+        split_snd += t2 - split_t1;
+        split_t1 = t2;
+    }
+    Sys_StallStage(3);
     if (disp_open && amic64_canvas != NULL && amic64_canvas->draw_buffer != NULL) {
         draw_buffer_t *db = amic64_canvas->draw_buffer;
 
@@ -995,6 +1056,11 @@ void vsyncarch_postsync(void)
     {
         unsigned long now = Sys_Micros();
 
+        Sys_StallStage(0);
+        if (split_on && busy_t0 != 0) {
+            split_show += now - split_t1;
+            split_n++;
+        }
         if (busy_t0 != 0) {                  /* the frame's own work: from the last wait's end to here */
             unsigned long b = now - busy_t0;
 
@@ -1006,6 +1072,9 @@ void vsyncarch_postsync(void)
             }
             if (b > C64_FRAME_US) {
                 busy_over++;
+                if (b >= 300000) {
+                    Sys_StallReport(frame_no, b);
+                }
                 if (b >= BUSY_LONG_US && busy_long_n < BUSY_LONG_N) {
                     busy_long_f[busy_long_n] = frame_no;
                     busy_long_us[busy_long_n++] = b;
@@ -1018,6 +1087,10 @@ void vsyncarch_postsync(void)
     }
     behind = Sys_WaitFrame();
     busy_t0 = Sys_Micros();
+    Sys_StallStage(1);
+    if (frame_no == test_stall) {            /* AMIC64_STALLTEST=n: a 1 s stall in that frame, for the log */
+        while (Sys_Micros() - busy_t0 < 1000000) { }
+    }
     if (frame_no % 50 == 0) {
         Sys_Heartbeat(frame_no, behind);
     }

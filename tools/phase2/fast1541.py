@@ -4,7 +4,8 @@ KVICE itself is never changed: this writes copies into the build dir, and fast15
 Every change gives the same emulation, bit for bit (checked with the frame hash on the drive regression
 set, tools/phase2/drive_regress.sh):
 
-rotation.c        the .g64 read-circuit loop keeps its state in locals for the whole call; the 300 RPM
+rotation.c        the .g64 read-circuit loop keeps its state in locals for the whole call and works out whole
+                  bit cells in one go where VICE takes 6-7 passes (lockstep-proven, fast1541_lockstep.sh); the 300 RPM
                   reference count (a 64-bit division by the RPM) is cached per drive and worked out
                   again only when the RPM changes; the simple (.d64) path's rpm scale likewise; the
                   AMIGA_M68K wobble step comes from a table of the same truncated values (no 64-bit
@@ -36,9 +37,14 @@ if "--up" in args:
 kv, out = args[0], args[1]
 os.makedirs(out, exist_ok=True)
 # test builds only: "stats" counts the G-idle skips; "shadow" never skips but works out each skip and
-# checks it against the passes run for real; "shadowplant" is shadow with a planted fault in the skip
+# checks it against the passes run for real; "shadowplant" is shadow with a planted fault in the skip;
+# "lockstep" runs the .g64 read loop both ways at every call and compares (fast1541_lockstep.sh),
+# "lockplant" is lockstep with a planted fault in the whole bit cells (must be caught);
+# "digest" hashes the drive's state after every slice of its CPU, "digestold" the same with KVICE's own CPU loop
+# (the hashes must be equal), "digestplant" has a planted fault (they must differ): drvloop_test.sh; "oldloop" is KVICE's loop alone, for timing
 mode = args[2] if len(args) > 2 else ""
-if mode not in ("", "stats", "shadow", "shadowplant"):
+if mode not in ("", "stats", "shadow", "shadowplant", "lockstep", "lockplant",
+                "digest", "digestold", "digestplant", "oldloop"):
     raise SystemExit("fast1541.py: unknown test mode " + mode)
 
 
@@ -133,6 +139,166 @@ s = rep(s, "inline static uint32_t RANDOM_nextUInt(rotation_t *rptr)",
         "#define XS_NEXT() (xs ^= (xs << 13), xs ^= (xs >> 17), xs ^= (xs << 5))\n\n"
         "inline static uint32_t RANDOM_nextUInt(rotation_t *rptr)")
 
+# .g64 read loop, whole bit cells: the loop below takes one pass per event (the next bit cell, UE7 carry, flux
+# filter time, random flux reversal, SO delay or the end of the request, whichever is nearest), 6-7 passes a
+# bit cell, each with the whole min-chain and all the updates. Every rule of a pass is the same whatever the
+# pass lengths are (each event lands on the last cycle of its pass), except one: a random flux reversal
+# (fr_randcount running out) reloads UE7 and then adds the whole pass length to it. So a span with no random
+# flux reversal in it can be worked out in one go, from the cycle counts alone:
+# - the next bit cell is the first cycle k with accum + k * cyc_sum_frv >= count_new_bitcell
+#   (q + (accum < r) right after a bit cell, with q, r = count_new_bitcell / cyc_sum_frv, % once a call)
+# - a 1 read at the bit cell before sets the flux filter to 39, so the filter's flux reversal comes at the
+#   first cycle (reloading UE7, UF4 and the random count, then counting that cycle): nothing else can be
+#   pending then; otherwise the filter has nothing to do and fr_randcount must outlast the span
+# - UE7 carries come every 16 - dcba cycles from 16 - ue7; the shifter moves at the carries where UF4 & 3
+#   becomes 2, with the same code as the loop (a byte's SO delay from that carry's cycle_index); a pending
+#   SO delay fires if it runs out by then, as the loop's pass order has it
+# The span stops at the bit cell (which is then read, as the loop does) or at the end of the request. Spans
+# that do not qualify (a random flux reversal due, a bit cell over 255 cycles away, odd state) run the
+# loop's own passes. Proof: fast1541_lockstep.sh (each call run both ways, the whole state compared).
+s = rep(s, """        const int bra = (dptr->byte_ready_active & BRA_BYTE_READY) != 0;
+""", """        const int bra = (dptr->byte_ready_active & BRA_BYTE_READY) != 0;
+        const uint32_t cell_q = count_new_bitcell / cyc_sum_frv, cell_r = count_new_bitcell % cyc_sum_frv;
+        const int cell_p = 16 - ue7_dcba;
+""")
+s = rep(s, """            /* calculate how much cycles can we do in one single pass */
+            todo = 1;
+            delta = count_new_bitcell - accum;""", """            /* AmiC64 (fast1541.py): the span up to the next bit cell (or the end of the request) in one go */
+            if (FAST1541_CELL && accum < count_new_bitcell && so_delay >= 0 && ue7_counter >= 0 && ue7_counter < 16
+                && cell_p > 0 && (filter_last_state == filter_state ? fr_randcount != 0 : filter_counter == 39)) {
+                uint32_t cl, sp;
+                cl = accum < cyc_sum_frv ? cell_q + (accum < cell_r)
+                     : (count_new_bitcell - accum + cyc_sum_frv - 1) / cyc_sum_frv;
+                sp = ref_cycles < (CLOCK)cl ? (uint32_t)ref_cycles : cl;
+                if (cl <= 255 && (filter_last_state != filter_state || fr_randcount > sp)) {
+                    int u, f, k, j, so_t = 0;
+                    if (filter_last_state != filter_state) {
+                        /* the filter's flux reversal at the first cycle */
+                        filter_last_state = filter_state;
+                        u = ue7_dcba;
+                        uf4_counter = 0;
+                        fr_randcount = ((XS_NEXT() >> 16) % 31) + 289 - (sp - 1);
+                        filter_counter = 39 + (int)sp;
+                    } else {
+                        u = ue7_counter;
+                        fr_randcount -= sp;
+                        filter_counter += (int)sp;
+                    }
+                    f = 16 - u;
+                    k = (int)sp >= f ? 1 + ((int)sp - f) / cell_p : 0;
+                    for (j = ((1 - uf4_counter) & 3) + 1; j <= k; j += 4) {
+                        const int uf4 = (uf4_counter + j) & 0xf;
+                        last_read_data = ((last_read_data << 1) & 0x3fe) | (((uf4 + 0x1c) >> 4) & 0x01);
+                        write_flux = last_write_data & 0x80;
+                        last_write_data <<= 1;
+                        if (last_read_data == 0x3ff) {
+                            bit_counter = 0;
+                        } else if (++bit_counter == 8) {
+                            bit_counter = 0;
+                            dptr->GCR_read = (uint8_t) last_read_data;
+                            last_write_data = dptr->GCR_read;
+                            if (bra) {
+                                const int tc = f + (j - 1) * cell_p;
+                                if (so_delay && so_t + so_delay <= tc) {
+                                    dptr->byte_ready_edge = 1;
+                                    dptr->byte_ready_level = 1;
+                                }
+                                so_delay = 16 - ((cycle_index + (uint32_t)(tc - 1)) & 15);
+                                if (so_delay < 10) {
+                                    so_delay += 16;
+                                }
+                                so_t = tc;
+                            }
+                        }
+                    }
+                    if (k) {
+                        uf4_counter = (uf4_counter + k) & 0xf;
+                        ue7_counter = ue7_dcba + ((int)sp - f - (k - 1) * cell_p);
+                    } else {
+                        ue7_counter = u + (int)sp;
+                    }
+                    if (so_delay) {
+                        if (so_t + so_delay <= (int)sp) {
+                            so_delay = 0;
+                            dptr->byte_ready_edge = 1;
+                            dptr->byte_ready_level = 1;
+                        } else {
+                            so_delay = so_t + so_delay - (int)sp;
+                        }
+                    }
+                    accum += cyc_sum_frv * sp;
+                    if (sp == cl) {
+                        accum -= count_new_bitcell;
+                        if (read_next_bit(dptr)) {
+                            filter_counter = 39;
+                            filter_state = filter_state ^ 1;
+                        }
+                    }
+                    cycle_index += sp;
+                    ref_cycles -= sp;
+                    continue;
+                }
+            }
+            /* calculate how much cycles can we do in one single pass */
+            todo = 1;
+            delta = count_new_bitcell - accum;""")
+if mode == "lockplant":
+    s = rep(s, "                        ue7_counter = u + (int)sp;\n", "                        ue7_counter = u + (int)sp + (sp == 7);\n")
+if mode in ("lockstep", "lockplant"):
+    # every call of the read loop run twice from the same state, VICE's passes and the whole bit cells; the
+    # whole rotation state and drive_t must come out the same (the passes' result is the one kept)
+    s = rep(s, "static void rotation_1541_gcr(drive_t *dptr, CLOCK ref_cycles)\n{",
+            "static int fast1541_cell_on = 1;\n#define FAST1541_CELL fast1541_cell_on\n"
+            "static void rotation_1541_gcr_inner(drive_t *dptr, CLOCK ref_cycles)\n{")
+    s = rep(s, "static void rotation_1541_gcr_cycle(drive_t *dptr)\n{", """#include <stdio.h>
+#include <string.h>
+static unsigned long fast1541_calls, fast1541_bad;
+static void fast1541_report(void)
+{
+    fprintf(stderr, "fast1541 lockstep: %lu calls, %lu mismatches\\n", fast1541_calls, fast1541_bad);
+}
+static void rotation_1541_gcr(drive_t *dptr, CLOCK ref_cycles)
+{
+    unsigned int dnr = dptr->diskunit->mynumber;
+    rotation_t r0, r1;
+    drive_t d0, d1;
+
+    if (!dptr->read_write_mode) {
+        rotation_1541_gcr_inner(dptr, ref_cycles);
+        return;
+    }
+    if (fast1541_calls++ == 0) {
+        atexit(fast1541_report);
+    }
+    memcpy(&r0, &rotation[dnr], sizeof r0);
+    memcpy(&d0, dptr, sizeof d0);
+    fast1541_cell_on = 0;
+    rotation_1541_gcr_inner(dptr, ref_cycles);
+    memcpy(&r1, &rotation[dnr], sizeof r1);
+    memcpy(&d1, dptr, sizeof d1);
+    memcpy(&rotation[dnr], &r0, sizeof r0);
+    memcpy(dptr, &d0, sizeof d0);
+    fast1541_cell_on = 1;
+    rotation_1541_gcr_inner(dptr, ref_cycles);
+    if (memcmp(&rotation[dnr], &r1, sizeof r1) != 0 || memcmp(dptr, &d1, sizeof d1) != 0) {
+        if (fast1541_bad++ < 10) {
+            fprintf(stderr, "fast1541 lockstep MISMATCH at call %lu (ref_cycles %lu)\\n",
+                    fast1541_calls, (unsigned long)ref_cycles);
+        }
+    }
+    memcpy(&rotation[dnr], &r1, sizeof r1);    /* go on with the passes' result */
+    memcpy(dptr, &d1, sizeof d1);
+}
+
+static void rotation_1541_gcr_cycle(drive_t *dptr)
+{""")
+else:
+    # AMIC64_CELL_SWITCH (AMIC64_ROTX2 test builds): AMIC64_CELL=0 runs VICE's passes, for A/B timing
+    s = rep(s, "static void rotation_1541_gcr(drive_t *dptr, CLOCK ref_cycles)\n{",
+            "#ifdef AMIC64_CELL_SWITCH\nextern int amic64_cell_on;\n#define FAST1541_CELL amic64_cell_on\n"
+            "#else\n#define FAST1541_CELL 1\n#endif\n"
+            "static void rotation_1541_gcr(drive_t *dptr, CLOCK ref_cycles)\n{")
+
 # simple path: rpm scale cached per (rpm, wobble_factor)
 s = rep(s, """    tmp += ((long)dptr->wobble_factor * 1000000L) / 3200000L;
     tmp *= 30000UL;
@@ -173,9 +339,9 @@ s = rep(s, """    rot->wobble_phase += (uint32_t)(((uint64_t)cpu_cycles
                                              * (uint32_t)dptr->wobble_frequency * 4294967UL) / 1000000UL);
         }
     }""")
-if mode.startswith("shadow"):
-    s += """
-/* AmiC64 G-idle shadow test build: the rotation state, for the full drive state compare */
+s += """
+/* AmiC64 test aids: the rotation state, for the G-idle shadow build's full drive state compare and the
+   AMIC64_ROTX2 build (amic64_rotx2.c); unused otherwise */
 void *fast1541_rotation_state(unsigned int dnr, unsigned int *size)
 {
     *size = sizeof(rotation_t);
@@ -246,7 +412,7 @@ c = rep(c, """                LOCAL_SET_BREAK(0);                               
 c = rep(c, """                cpu_reset();                                                                   \\""",
         """                DRIVE_EVENT();                                                                 \\
                 cpu_reset();                                                                   \\""")
-wr("6510core_drive.c", HEAD % "6510core.c" + "#ifndef DRIVE_FETCH_LAST\n#define DRIVE_FETCH_LAST(b)\n#endif\n"
+core = (HEAD % "6510core.c" + "#ifndef DRIVE_FETCH_LAST\n#define DRIVE_FETCH_LAST(b)\n#endif\n"
    "#ifndef DRIVE_JMP_HOOK\n#define DRIVE_JMP_HOOK(from)\n#endif\n#ifndef DRIVE_BRANCH_HOOK\n#define DRIVE_BRANCH_HOOK()\n#endif\n#ifndef DRIVE_EVENT\n#define DRIVE_EVENT()\n#endif\n" + c)
 
 # ---- drivecpu.c: direct RAM for the 1541 family, the drive's own core copy ----
@@ -1003,7 +1169,268 @@ d = rep(d, """void drivecpu_reset(diskunit_context_t *drv)
 
     gidle_forget(drv);
 """)
-if mode:
+# ---- drivecpu.c + 6510core_drive.c: the 1541's CPU loop the way KVICE runs the main CPU ----
+# KVICE's main CPU does one test before each opcode (CPU_EVENT_CLK) and keeps its registers in locals and N/Z in
+# one variable (CPU_FLAG_NZ_MERGED); its drive CPU still tests the slice end, the next alarm (64-bit clocks, both)
+# and the pending interrupts before each opcode, with every register in memory. Here the drive runs KVICE's one-test
+# path too. The event clock is the sooner of the next alarm and the slice end, 0 while an interrupt is pending or
+# the CPU is jammed; it is worked out at the start of every slice, and alarm.h / interrupt.h lower it.
+# P stays in memory: the disk side sets V from inside a VIA2 access (drivecpu_set_overflow()). The other registers
+# and the opcode bank go back to the drive context at the end of a slice and wherever other code looks at them
+# (EXPORT/IMPORT_REGISTERS: resets, JAM, traps, monitor, G-idle). "digestold" builds KVICE's loop, for the tests.
+if mode not in ("digestold", "oldloop"):
+    core = rep(core, """#define IMPORT_REGISTERS()
+#define EXPORT_REGISTERS()
+""", """#define IMPORT_REGISTERS() DRIVE_IMPORT()
+#define EXPORT_REGISTERS() DRIVE_EXPORT()
+""")
+    core = rep(core, """    if (CLK >= CPU_EVENT_CLK) {
+""", """    if (CLK >= CPU_EVENT_CLK) {
+        if (CLK >= cpu->stop_clk) {     /* the end of the slice comes before the alarms, as in drivecpu.c's loop */
+            break;
+        }
+""")
+    core = rep(core, """            CPU_EVENT_CLK = alarm_context_next_pending_clk(ALARM_CONTEXT);
+""", """            CPU_EVENT_CLK = drive_next_event(cpu);
+""")
+
+    d = rep(d, """#define reg_a   (cpu->cpu_regs.a)
+#define reg_x   (cpu->cpu_regs.x)
+#define reg_y   (cpu->cpu_regs.y)
+#define reg_pc  (cpu->cpu_regs.pc)
+#define reg_sp  (cpu->cpu_regs.sp)
+#define reg_p   (cpu->cpu_regs.p)
+#define flag_z  (cpu->cpu_regs.z)
+#define flag_n  (cpu->cpu_regs.n)
+""", """#define reg_p   (cpu->cpu_regs.p)
+#define GLOBAL_REGS (cpu->cpu_regs)
+#define CPU_FLAG_NZ_MERGED
+#define DRIVE_EXPORT()                   \\
+    do {                                 \\
+        cpu->cpu_regs.pc = reg_pc;       \\
+        cpu->cpu_regs.a = reg_a;         \\
+        cpu->cpu_regs.x = reg_x;         \\
+        cpu->cpu_regs.y = reg_y;         \\
+        cpu->cpu_regs.sp = reg_sp;       \\
+        EXPORT_FLAGS_NZ();               \\
+        cpu->d_bank_base = bank_base;    \\
+        cpu->d_bank_start = bank_start;  \\
+        cpu->d_bank_limit = bank_limit;  \\
+    } while (0)
+#define DRIVE_IMPORT()                   \\
+    do {                                 \\
+        reg_pc = cpu->cpu_regs.pc;       \\
+        reg_a = cpu->cpu_regs.a;         \\
+        reg_x = cpu->cpu_regs.x;         \\
+        reg_y = cpu->cpu_regs.y;         \\
+        reg_sp = cpu->cpu_regs.sp;       \\
+        IMPORT_FLAGS_NZ();               \\
+        bank_base = cpu->d_bank_base;    \\
+        bank_start = cpu->d_bank_start;  \\
+        bank_limit = cpu->d_bank_limit;  \\
+        CPU_EVENT_WAKE();                \\
+    } while (0)
+""")
+    d = rep(d, """        if (reg_pc >= cpu->d_bank_limit || reg_pc < cpu->d_bank_start) {   \\
+            uint8_t *p = drv->cpud->read_base_tab_ptr[reg_pc >> 8];           \\
+            cpu->d_bank_base = p;                                          \\
+""", """        if (reg_pc >= bank_limit || reg_pc < bank_start) {                 \\
+            uint8_t *p = drv->cpud->read_base_tab_ptr[reg_pc >> 8];           \\
+            bank_base = p;                                                 \\
+""")
+    d = rep(d, """                cpu->d_bank_limit = limits & 0xffff;                       \\
+                cpu->d_bank_start = limits >> 16;                          \\
+            } else {                                                       \\
+                cpu->d_bank_start = 0;                                     \\
+                cpu->d_bank_limit = 0;                                     \\
+""", """                bank_limit = limits & 0xffff;                              \\
+                bank_start = limits >> 16;                                 \\
+            } else {                                                       \\
+                bank_start = 0;                                            \\
+                bank_limit = 0;                                            \\
+""")
+    d = rep(d, """void drivecpu_execute(diskunit_context_t *drv, CLOCK clk_value)
+{
+""", """/* AmiC64: the event clock, see fast1541.py */
+static CLOCK drive_event_clk[NUM_DISK_UNITS];
+
+static inline CLOCK drive_next_event(const drivecpu_context_t *cpu)
+{
+    CLOCK next = cpu->alarm_context->next_pending_alarm_clk;
+
+    return next < cpu->stop_clk ? next : cpu->stop_clk;
+}
+
+void drivecpu_execute(diskunit_context_t *drv, CLOCK clk_value)
+{
+""")
+    d = rep(d, """    while (*drv->clk_ptr < cpu->stop_clk) {
+""", """    CLOCK *const clkp = drv->clk_ptr;
+    {
+    CLOCK *const evp = &drive_event_clk[drv->mynumber];
+    unsigned int reg_pc, bank_start, bank_limit, flag_nz;
+    uint8_t *bank_base;
+    uint8_t reg_a, reg_x, reg_y, reg_sp;
+
+#define CPU_EVENT_CLK (*evp)
+#define CPU_EVENT_WAKE() (*evp = 0)
+#define CPU_ATTENTION (cpu->is_jammed)
+    reg_pc = cpu->cpu_regs.pc;
+    reg_a = cpu->cpu_regs.a;
+    reg_x = cpu->cpu_regs.x;
+    reg_y = cpu->cpu_regs.y;
+    reg_sp = cpu->cpu_regs.sp;
+    flag_nz = cpu->cpu_regs.n & 0x80;    /* FLAG_NZ_ENCODE, not defined yet here */
+    flag_nz = cpu->cpu_regs.z ? (flag_nz ? flag_nz : 1) : flag_nz << 8;
+    bank_base = cpu->d_bank_base;
+    bank_start = cpu->d_bank_start;
+    bank_limit = cpu->d_bank_limit;
+#define DRIVE_EVENT_ATTACH()                     \\
+    do {                                         \\
+        cpu->int_status->event_clk = evp;        \\
+        cpu->alarm_context->event_clk = evp;     \\
+    } while (0)
+    DRIVE_EVENT_ATTACH();
+    *evp = (cpu->int_status->global_pending_int != IK_NONE || cpu->is_jammed) ? 0 : drive_next_event(cpu);
+    for (;;) {
+""")
+    d = rep(d, "#define CLK (*(drv->clk_ptr))", "#define CLK (*clkp)")
+    d = rep(d, "#define JAM() drivecpu_jam(drv)", "#define JAM() do { DRIVE_EXPORT(); drivecpu_jam(drv); DRIVE_IMPORT(); } while (0)")
+    d = rep(d, "#define cpu_reset() (cpu_reset)(drv)\n", """/* a reset clears the interrupt status, KVICE's event clock pointer with it */
+#define cpu_reset() do { DRIVE_EXPORT(); (cpu_reset)(drv); DRIVE_EVENT_ATTACH(); DRIVE_IMPORT(); } while (0)
+""")
+    d = rep(d, """#define bank_limit (cpu->d_bank_limit)
+#define bank_start (cpu->d_bank_start)
+#define bank_base (cpu->d_bank_base)
+
+#include "6510core_drive.c"
+    }
+""", """
+#include "6510core_drive.c"
+    }
+    DRIVE_EXPORT();
+    }
+#undef CLK
+#define CLK (*(drv->clk_ptr))
+/* for the functions below: the registers in the drive context */
+#define reg_pc (cpu->cpu_regs.pc)
+#define bank_limit (cpu->d_bank_limit)
+#define bank_start (cpu->d_bank_start)
+#define bank_base (cpu->d_bank_base)
+""")
+    d = rep(d, "reg_pc == 0xebff, 0)) { gidle_arrival(drv, cpu); }", "reg_pc == 0xebff, 0)) { DRIVE_EXPORT(); gidle_arrival(drv, cpu); }")
+    d = rep(d, "reg_pc == 0xe87b, 0)) { gatn_arrival(drv, cpu); }", "reg_pc == 0xe87b, 0)) { DRIVE_EXPORT(); gatn_arrival(drv, cpu); }")
+    # The C64 brings the drive up to date at every $DD00 access, ~2000 times a frame in the KERNAL's loads and mostly
+    # for 4 or 11 cycles, so the way in counts: the clock sums in 32 bits (the 64-bit way for the rest: a gap over
+    # 10000 cycles, a clock gone back), and the CPU loop's frame and registers only when the drive has cycles to run.
+    head = """    drivecpu_wake_up(drv);
+
+    /* Calculate number of main CPU clocks to emulate */
+"""
+    tail = "    /* Run drive CPU emulation until the stop_clk clock has been reached. */\n"
+    a, z = d.index(head), d.index(tail)
+    sums = d[a:z]
+    d = d[:a] + d[z:]
+    d = rep(d, """void drivecpu_execute(diskunit_context_t *drv, CLOCK clk_value)
+{
+    CLOCK cycles;
+    CLOCK tcycles;
+""", """static __attribute__((noinline)) void drive_run(diskunit_context_t *drv)
+{
+""")
+    d = rep(d, """
+    cpu->last_clk = clk_value;
+    drivecpu_sleep(drv);
+}
+""", """}
+
+static __attribute__((noinline)) void drive_sums(diskunit_context_t *drv, drivecpu_context_t *cpu, CLOCK clk_value)
+{
+    CLOCK cycles;
+    CLOCK tcycles;
+
+""" + sums.rstrip() + """
+}
+
+void drivecpu_execute(diskunit_context_t *drv, CLOCK clk_value)
+{
+    drivecpu_context_t *cpu = drv->cpu;
+    const CLOCK last_clk = cpu->last_clk;
+    const uint32_t last = (uint32_t)last_clk, cycles = (uint32_t)clk_value - last;
+    const uint32_t hi = (uint32_t)(last_clk >> 32);
+
+    if (__builtin_expect(cycles <= 10000 && (uint32_t)maincpu_clk - last <= 0xffffff
+                         && (uint32_t)(clk_value >> 32) == hi && (uint32_t)(maincpu_clk >> 32) == hi
+                         && (unsigned int)drv->cpud->sync_factor < 0x60000, 1)) {
+        /* sync_factor * 10000 + 0xffff < 2^32 */
+        uint32_t accum = (uint32_t)cpu->cycle_accum + (uint32_t)drv->cpud->sync_factor * cycles;
+
+        cpu->stop_clk += accum >> 16;
+        cpu->cycle_accum = accum & 0xffff;
+    } else {
+        drive_sums(drv, cpu, clk_value);
+    }
+    if (*(drv->clk_ptr) < cpu->stop_clk) {
+        drive_run(drv);
+    }
+
+    cpu->last_clk = clk_value;
+    drivecpu_sleep(drv);
+}
+""")
+wr("6510core_drive.c", core)
+if mode == "digestplant":   # the test must catch a skipped event: an interrupt no longer looked at at once
+    d = rep(d, "|| cpu->is_jammed) ? 0 : drive_next_event(cpu);", "|| cpu->is_jammed) ? cpu->stop_clk : drive_next_event(cpu);")
+if mode.startswith("digest"):   # a hash of the drive's state after every slice: must be the same with either loop
+    d = rep(d, """    cpu->last_clk = clk_value;
+    drivecpu_sleep(drv);
+""", """    cpu->last_clk = clk_value;
+    drivecpu_sleep(drv);
+    drive_digest(drv, cpu);
+""")
+    d = rep(d, "/* AmiC64: the event clock, see fast1541.py */\n" if mode != "digestold" else
+            "void drivecpu_execute(diskunit_context_t *drv, CLOCK clk_value)\n{\n", """#include <stdlib.h>
+static unsigned long long drive_dig = 0xcbf29ce484222325ull, drive_dig_calls, drive_dig_ops, drive_dig_ram, drive_dig_jam;
+static void drive_digest_report(void)
+{
+    fprintf(stderr, "drivecpu digest: %llu slices, %llu run, %llu in RAM code, %llu jammed, hash %016llx\\n", drive_dig_calls, drive_dig_ops,
+            drive_dig_ram, drive_dig_jam, drive_dig);
+}
+static void drive_digest(diskunit_context_t *drv, drivecpu_context_t *cpu)
+{
+    static CLOCK last;
+    unsigned int i;
+    const mos6510_regs_t *g = &cpu->cpu_regs;
+#define DIG(v) (drive_dig = (drive_dig ^ (unsigned long long)(v)) * 0x100000001b3ull)
+    if (drive_dig_calls++ == 0) {
+        atexit(drive_digest_report);
+    }
+    drive_dig_ops += last != *(drv->clk_ptr);
+    last = *(drv->clk_ptr);
+    drive_dig_ram += g->pc < 0x800;
+    drive_dig_jam += cpu->is_jammed != 0;
+    DIG(last); DIG(cpu->stop_clk); DIG(cpu->cycle_accum); DIG(g->pc);
+    DIG(g->a | g->x << 8 | g->y << 16 | (unsigned int)g->sp << 24); DIG(MOS6510_REGS_GET_STATUS(g));
+    DIG(cpu->last_opcode_info); DIG(cpu->last_opcode_addr); DIG(cpu->cpu_last_data); DIG(cpu->rmw_flag);
+    DIG(cpu->is_jammed); DIG(cpu->d_bank_start); DIG(cpu->d_bank_limit);
+    DIG(cpu->int_status->global_pending_int); DIG(cpu->int_status->irq_clk); DIG(cpu->int_status->nirq);
+    DIG(cpu->alarm_context->next_pending_alarm_clk);
+    for (i = 0; i < 16; i++) {
+        DIG(drv->via1d1541->via[i] | drv->via2->via[i] << 8);
+    }
+    DIG(drv->via1d1541->ifr | drv->via2->ifr << 8); DIG(drv->via2->read_clk); DIG(drv->via1d1541->read_clk);
+    DIG(drv->drives[0]->GCR_read | drv->drives[0]->byte_ready_edge << 8 | drv->drives[0]->current_half_track << 16);
+    if ((drive_dig_calls & 1023) == 0) {
+        for (i = 0; i < 0x800; i++) {
+            DIG(drv->drive_ram[i]);
+        }
+    }
+#undef DIG
+}
+
+""" + ("/* AmiC64: the event clock, see fast1541.py */\n" if mode != "digestold" else
+       "void drivecpu_execute(diskunit_context_t *drv, CLOCK clk_value)\n{\n"))
+if mode in ("stats", "shadow", "shadowplant"):
     d = "#define GIDLE_STATS 1\n" + d
 if mode.startswith("shadow"):
     d = "#define GIDLE_SHADOW 1\n" + d

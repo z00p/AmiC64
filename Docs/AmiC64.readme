@@ -2,7 +2,7 @@ Short:        C64 emulator (VICE) for PiStorm/Emu68
 Author:       the VICE team, krabobmkd (KVICE), z00p
 Uploader:     z00p
 Type:         misc/emu
-Version:      1.2 beta
+Version:      1.2.1 beta
 Architecture: m68k-amigaos >= 3.1.0
 Requires:     PiStorm with Emu68 (a 68060 is too slow), AGA or RTG, C64 ROMs
 Distribution: Aminet
@@ -10,7 +10,7 @@ Distribution: Aminet
 AmiC64 is a Commodore 64 emulator for AGA and RTG Amigas. It is VICE
 3.10's x64, by way of krabobmkd's KVICE, with an Amiga front end: a
 menu, AGA and RTG screens, Paula or AHI sound and joystick pads. This is
-its third beta.
+its fourth beta.
 
 Highlights
 ----------
@@ -21,6 +21,20 @@ Highlights
 - Easy to use: a proper menu, settings per game, save states, CD32 and
   USB pads, and fast tape and disk loading so you're not left waiting.
 - Full speed on a PiStorm A1200, on AGA or RTG.
+
+New in 1.2.1 beta
+-----------------
+- Quicker True 1541: .g64 disks gain the most. Bounder now loads at full
+  speed most of the time on a PiStorm A1200.
+- 1351 mouse: any USB or Amiga mouse as a Commodore 1351, for GEOS and
+  paint programs (Controls > Mouse).
+- Fixed: some interrupts were noticed slightly late. Times of Lore on
+  disk, Miner 2049'er, Blackwyche and a few others now run as in VICE.
+- Fixed: a Mouse setting picked just before Power ON went back to the
+  saved one for a new game.
+- Much rarer: AmiC64 missing the RTG screen's refresh at Power ON, which
+  could make the picture tear.
+- Less work a frame for the sound, cartridges and keyboard.
 
 New in 1.2 beta
 ---------------
@@ -48,7 +62,7 @@ What's in it
 - AGA with the C64's whole border; RTG on an 8-bit screen with seven
   scanline settings. On RTG at 1080p or 720p the menu opens big.
 - Four save states a game, two joysticks, CD32 and USB pads, keyboard as
-  joystick, mouse as paddles and a key map editor.
+  joystick, mouse as paddles or a 1351, and a key map editor.
 - PAL or NTSC picked per game from your own copy of GameBase64.
 - Disk images are read into RAM in one go, so games start quickly even
   from a network share.
@@ -67,7 +81,10 @@ the files, their names and checksums.
 
 Known issues
 ------------
-- True 1541: loading runs at about 95% speed on a PiStorm A1200.
+- True 1541: most disks load at or close to full speed on a PiStorm
+  A1200, but the hardest copy protection (V-MAX) is still a bit slow.
+- Very rarely the picture and sound stop for about two seconds, then
+  carry on. AmiC64.log now notes what was going on: please send it.
 - No .nib disk images: convert them to .g64.
 - Starting straight from an SMB network share reset an A1200 once.
 

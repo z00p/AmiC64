@@ -74,7 +74,7 @@ enum { M_NONE, M_LOADCART, M_LOADA, M_LOADB, M_EJECTALL, M_KEYS, M_SHOT, M_SAVE,
        M_TONE0, M_TONE1, M_TONE2,   /* Sound tone, Paula and HDMI (hdmifilt) */
        M_LIGHT,      /* AmiC64: Display > Drive light (15 Dec 2026) */
        M_PAL0, M_PAL1, M_PAL2,   /* AmiC64: Display > Palette (1.2) */
-       M_PADDLES,    /* AmiC64: Controls > Mouse as paddles (1.2) */
+       M_MOUSE0, M_MOUSE1, M_MOUSE2,   /* AmiC64: Controls > Mouse: off, paddles (1.2), 1351 mouse (1.2.1) */
        M_AUTOVIDEO, M_GB64,   /* AmiC64: Options > PAL/NTSC from GameBase64, Import GameBase64... */
        M_REU0, M_REU1, M_REU2,   /* AmiC64: Options > RAM expansion: none, 512 KB, 16 MB */
 #ifndef NO_USBPADS
@@ -245,7 +245,10 @@ static struct NewMenu nm[] = {
 	{ NM_SUB, (STRPTR)"Numeric pad 8 4 6 2 + 0 fire", NULL, CHECKIT, X(2), (APTR)M_JOY2 },
 	{ NM_SUB, (STRPTR)"Cursors + Right Amiga fire", NULL, CHECKIT, X(3), (APTR)M_JOY3 },
 	{ NM_ITEM, (STRPTR)"Swap joystick ports", (STRPTR)"J", CHECKIT | MENUTOGGLE, 0, (APTR)M_SWAP },
-	{ NM_ITEM, (STRPTR)"Mouse as paddles (Arkanoid...)", NULL, CHECKIT | MENUTOGGLE, 0, (APTR)M_PADDLES },
+	{ NM_ITEM, (STRPTR)"Mouse", NULL, 0, 0, NULL },
+	{ NM_SUB, (STRPTR)"Off (port 1 is a joystick)", NULL, CHECKIT, X(0), (APTR)M_MOUSE0 },
+	{ NM_SUB, (STRPTR)"Paddles (Arkanoid...)", NULL, CHECKIT, X(1), (APTR)M_MOUSE1 },
+	{ NM_SUB, (STRPTR)"1351 mouse (GEOS...)", NULL, CHECKIT, X(2), (APTR)M_MOUSE2 },
 	{ NM_ITEM, (STRPTR)"Pad 1 (Amiga port 2)", NULL, 0, 0, NULL },
 	{ NM_SUB, (STRPTR)"Normal joystick / 2-button pad", NULL, CHECKIT, X(0), (APTR)M_PAD0 },
 	{ NM_SUB, (STRPTR)"CD32 pad", NULL, CHECKIT, X(1), (APTR)M_PAD1 },
@@ -862,7 +865,8 @@ static void set_checks(struct SysMenu *m)
 	             M_DRV0 + (m->truedrive ? 1 : 0), M_VIDAUTO + video_of(m), M_MODEL0 + model_of(m),
 	             M_SCAN0 + (m->scan > 0 && m->scan < SYS_SCANS ? m->scan : 0),
 	             M_TONE0 + (m->tone > 0 && m->tone <= 2 ? m->tone : 0),
-	             M_PAL0 + (m->palette > 0 && m->palette <= 2 ? m->palette : 0)
+	             M_PAL0 + (m->palette > 0 && m->palette <= 2 ? m->palette : 0),
+	             M_MOUSE0 + (m->paddles > 0 && m->paddles <= 2 ? m->paddles : 0)
 #ifndef NO_PAD2
 	             , M_P2_0 + PAD2_IX(m)
 #endif
@@ -878,7 +882,6 @@ static void set_checks(struct SysMenu *m)
 		if (id == M_AUTOVIDEO) want = m->autovideo ? 1 : 0;
 		if (id >= M_REU0 && id <= M_REU2) want = id - M_REU0 == (m->reu >= 16384 ? 2 : m->reu > 0 ? 1 : 0);
 		if (id == M_SWAP) want = m->swapports ? 1 : 0;
-		if (id == M_PADDLES) want = m->paddles ? 1 : 0;
 		if (id == M_SOUND) want = m->sound ? 1 : 0;
 		if (id == M_HIRES) want = m->hires ? 1 : 0;
 		if (id == M_TALL) want = m->tall ? 1 : 0;
@@ -1089,11 +1092,14 @@ static int open_menu(struct SysMenu *m)
 	if (!g) { close_menu(); return 0; }
 	if (!make_menus(m)) { close_menu(); return 0; }
 	/* version, credit and build time (date and hh:mm) in the title bar */
+	{
+	extern const char Sys_Built[];   /* this build, not this file: made by CMake at every build */
 #ifdef AMIC64_TESTNAME   /* a test build says which one it is (cmake -DAMIC64_TESTNAME=name) */
-	sprintf(wintitle, "AmiC64 1.2 test build " AMIC64_TESTNAME " - core: VICE 3.10 - built %.6s %.4s", __DATE__, __DATE__ + 7);
+	sprintf(wintitle, "AmiC64 1.2.1 test build " AMIC64_TESTNAME " - VICE 3.10 - built %.17s", Sys_Built);
 #else
-	sprintf(wintitle, "AmiC64 1.2 beta for Amiga - core: VICE 3.10 - built %.6s %.4s", __DATE__, __DATE__ + 7);
+	sprintf(wintitle, "AmiC64 1.2.1 beta for Amiga - core: VICE 3.10 - built %.11s", Sys_Built);
 #endif
+	}
 #ifndef NO_BIGMENU
 	if (Big_On) {   /* room at the left of the title bar for the big close gadget */
 		int n = Big_TitleWidth(OY) / (mscr->RastPort.Font ? mscr->RastPort.Font->tf_XSize : 8) + 1, l = strlen(wintitle);
@@ -1426,7 +1432,7 @@ static int menu_pick(struct SysMenu *m, struct MenuItem *item)
 		status(checked ? "Disks: games can save to the .d64 file." : "Disks: read only (the .d64 file is never changed).");
 		break;
 	case M_FASTLOAD: m->fastload = checked;
-		status(checked ? "Fast first load: a .d64 game's first file loads at once, then the true 1541 takes over (next Power on)."
+		status(checked ? "Fast first load: a .d64's first file loads at once (from the next Power ON)."
 		               : "Fast first load off: the true 1541 loads everything at its own speed.");
 		break;
 	case M_FASTTAPE: m->fasttape = checked;
@@ -1469,7 +1475,7 @@ static int menu_pick(struct SysMenu *m, struct MenuItem *item)
 		status(checked ? "Paula 14-bit: all four Paula channels, much less hiss." : "Paula 8-bit: two channels, as most Amiga programs.");
 		break;
 	case M_REU0: case M_REU1: case M_REU2: m->reu = id == M_REU0 ? 0 : id == M_REU1 ? 512 : 16384;
-		status(m->reu ? "RAM expansion on Power ON (a few games need one, such as Sonic). Save for game keeps it."
+		status(m->reu ? "RAM expansion from the next Power ON. Save for game keeps it."
 		              : "No RAM expansion (as most C64s).");
 		break;
 	case M_AUTOVIDEO: m->autovideo = checked;
@@ -1492,9 +1498,11 @@ static int menu_pick(struct SysMenu *m, struct MenuItem *item)
 		status(checked ? "Drive light on: red while the True 1541 works, green while the tape turns."
 		               : "Drive light off.");
 		break;
-	case M_PADDLES: m->paddles = checked;
-		status(checked ? "Mouse as paddles: any mouse (port or USB) turns the C64's paddles (port 1), buttons = fire."
-		               : "Mouse as paddles off: port 1 is a joystick again.");
+	case M_MOUSE0: case M_MOUSE1: case M_MOUSE2:
+		m->paddles = id - M_MOUSE0; m->mouse_picked = 1;
+		status(m->paddles == 1 ? "Mouse as paddles: any mouse turns the port 1 paddles, the buttons are fire."
+		     : m->paddles == 2 ? "1351 mouse: any mouse is a C64 mouse in port 1 (GEOS, paint programs)."
+		     : "Mouse off: port 1 is a joystick again.");
 		break;
 	case M_SWAP: m->swapports = checked;
 		status(checked ? "Joystick ports swapped: Pad 1 is the C64's port 1." : "Joystick in the C64's port 2 (most games).");

@@ -5,8 +5,16 @@
 #   x64sc-resid the same with VICE's reSID (C++)
 #   x64-resid  KVICE's fast C64 with reSID
 # usage (WSL): cmake -S tools/phase2 -B <build> -DKVICE=<ext/kvice> -DROMDIR=<roms> && cmake --build <build> -j4
+# M68K_LINUX=ON (with -DCMAKE_TOOLCHAIN_FILE=tools/phase2/m68k-linux.cmake): x64 and x64-app only, built for
+# m68k-linux and run under qemu-m68k (big-endian, 32-bit long, zlib from ZLIB_SRC): the 68k harness for the
+# assembler 6510 core (frame hashes and 68k instruction counts; PLAN.md, 18 Dec 2026)
 cmake_minimum_required(VERSION 3.13)
-project(AmiC64Phase2 LANGUAGES C CXX)
+option(M68K_LINUX "build x64 and x64-app for m68k-linux (C only, no reSID)" OFF)
+if(M68K_LINUX)
+	project(AmiC64Phase2 LANGUAGES C)
+else()
+	project(AmiC64Phase2 LANGUAGES C CXX)
+endif()
 
 if(NOT CMAKE_BUILD_TYPE)
 	set(CMAKE_BUILD_TYPE Release)
@@ -39,6 +47,8 @@ list(APPEND VICE_COMMON_SRC
 include(${CMAKE_CURRENT_SOURCE_DIR}/upstream.cmake)   # fixes from VICE trunk after 3.10 (off by default)
 include(${CMAKE_CURRENT_SOURCE_DIR}/fast1541.cmake)   # the faster True 1541: patched copies of three drive files
 include(${CMAKE_CURRENT_SOURCE_DIR}/fastcia.cmake)   # the faster CIA timer B: a patched copy of ciacore.c
+include(${CMAKE_CURRENT_SOURCE_DIR}/keyscan.cmake)   # CIA 1 port reads without the matrix walk when no key is down: a patched copy of c64cia1.c
+include(${CMAKE_CURRENT_SOURCE_DIR}/cartfast.cmake)   # cartridge ROM reads without the slot getter calls: patched copies of c64cartmem.c and nine cart files
 
 # x64sc: the x64 list with the fast VIC-II and the x64 CPU/memory/model/stubs swapped for the sc ones
 set(VICE_X64SC_SRC ${VICE_X64_SRC})
@@ -52,6 +62,7 @@ endforeach()
 list(APPEND VICE_X64SC_SRC
 	${VICE_SRC}/c64/c64cpusc.c ${VICE_SRC}/c64/c64memsc.c ${VICE_SRC}/c64/c64scmodel.c ${VICE_SRC}/c64/c64sc-stubs.c
 	${CMAKE_CURRENT_SOURCE_DIR}/x64sc_stubs.c)
+include(${CMAKE_CURRENT_SOURCE_DIR}/vicdiv.cmake)   # VIC-II raster position without 64-bit divisions (after the x64sc list)
 
 set(RESID_SRC ${VICE_SRC}/sid/resid.cc)
 foreach(f dac envelope extfilt filter pot sid version voice wave)   # filter8580new.cc: the NEW_8580_FILTER=1 alternative
@@ -71,6 +82,18 @@ set(INC_COMMON
 
 # config.h per build: KVICE's Linux one, plus HAVE_RESID for the reSID build; siddefs.h for reSID
 file(READ ${KVICE_LINUX}/include/config.h CFG)
+if(M68K_LINUX)
+	string(REPLACE "/* #  undef WORDS_BIGENDIAN */" "#  define WORDS_BIGENDIAN 1" CFG "${CFG}")
+	string(REPLACE "#define SIZEOF_UNSIGNED_LONG 8" "#define SIZEOF_UNSIGNED_LONG 4" CFG "${CFG}")
+	set(ZLIB_SRC "/src/zlib" CACHE PATH "zlib sources, built in for m68k-linux")
+	file(GLOB ZLIB_C ${ZLIB_SRC}/adler32.c ${ZLIB_SRC}/crc32.c ${ZLIB_SRC}/deflate.c ${ZLIB_SRC}/inflate.c
+		${ZLIB_SRC}/inffast.c ${ZLIB_SRC}/inftrees.c ${ZLIB_SRC}/trees.c ${ZLIB_SRC}/zutil.c ${ZLIB_SRC}/compress.c
+		${ZLIB_SRC}/uncompr.c ${ZLIB_SRC}/gzlib.c ${ZLIB_SRC}/gzread.c ${ZLIB_SRC}/gzwrite.c ${ZLIB_SRC}/gzclose.c)
+	add_library(zm68k STATIC ${ZLIB_C})
+	target_include_directories(zm68k PUBLIC ${ZLIB_SRC})
+	target_compile_options(zm68k PRIVATE -O2 -w)
+	target_compile_definitions(zm68k PRIVATE HAVE_UNISTD_H=1 Z_HAVE_UNISTD_H=1)
+endif()
 file(WRITE ${CMAKE_BINARY_DIR}/cfg/config.h "${CFG}")
 string(REPLACE "/* #undef HAVE_RESID */ /* KVICE: as the Amiga build */" "#define HAVE_RESID 1" CFGR "${CFG}")
 file(WRITE ${CMAKE_BINARY_DIR}/cfg-resid/config.h "${CFGR}")
@@ -84,18 +107,48 @@ string(REPLACE "@HAVE_BUILTIN_EXPECT@" "1" SD "${SD}")
 string(REPLACE "@HAVE_LOG1P@" "1" SD "${SD}")
 file(WRITE ${CMAKE_BINARY_DIR}/cfg-resid/siddefs.h "${SD}")
 
+# RASTER_CHECK=ON: a copy of raster-changes.h whose add functions report (once) and refuse a change past
+# RASTER_CHANGES_MAX instead of writing past the array (diagnosis of the Lykia/Gunship crash, 18 Dec 2026)
+option(RASTER_CHECK "bounds-checked raster changes (diagnosis)" OFF)
+# m68k-linux (GCC 14): with VICE's own raster-changes.h, Lykia and Gunship crash in raster_changes_apply, and with
+# -fno-strict-aliasing Lykia's hash differs from the PC's; no change ever overflows. With the checked copy all ten
+# drive_regress games match the PC build. So it's on for M68K_LINUX: the cause (code generation) is still open.
+if(M68K_LINUX)
+	set(RASTER_CHECK ON CACHE BOOL "bounds-checked raster changes (diagnosis)" FORCE)
+endif()
+if(RASTER_CHECK)
+	file(READ ${VICE_SRC}/raster/raster-changes.h RCH)
+	set(RCK "if (changes->count >= RASTER_CHANGES_MAX) { static int said; if (!said) { said = 1; fprintf(stderr, \"raster changes overflow at %u (%s)\\n\", changes->count, __func__); } return; }")
+	string(REPLACE "    raster_changes_action_t *action;\n\n    action = changes->actions + changes->count++;"
+		"    raster_changes_action_t *action;\n    ${RCK}\n    action = changes->actions + changes->count++;" RCH "${RCH}")
+	string(REPLACE "    int j, i = (int)changes->count - 1;\n"
+		"    int j, i = (int)changes->count - 1;\n    ${RCK}\n" RCH "${RCH}")
+	string(PREPEND RCH "#include <stdio.h>\n")
+	file(WRITE ${CMAKE_BINARY_DIR}/rcheck/raster-changes.h "${RCH}")
+endif()
+
 function(emu target cfg vicdir)
 	add_executable(${target} ${ARGN})
+	if(RASTER_CHECK)
+		target_include_directories(${target} BEFORE PRIVATE ${CMAKE_BINARY_DIR}/rcheck)
+	endif()
 	set_property(TARGET ${target} PROPERTY C_STANDARD 11)
 	set_property(TARGET ${target} PROPERTY CXX_STANDARD 11)
 	target_include_directories(${target} PRIVATE ${CMAKE_BINARY_DIR}/${cfg} ${INC_COMMON} ${VICE_SRC}/${vicdir})
 	target_compile_definitions(${target} PRIVATE KVICE_FRAME_CHECKSUM=1 KVICE_LINUX=1 HAVE_CONFIG_H=1
 		VICE_DATADIR="${ROMDIR}" VICE_DOCDIR="${KVICE}/doc")
 	target_compile_options(${target} PRIVATE -O3 -g -fno-omit-frame-pointer -Wno-unused-parameter -w)
-	target_link_libraries(${target} PRIVATE z m pthread dl)
+	if(M68K_LINUX)
+		target_compile_options(${target} PRIVATE -m68040)
+		target_link_libraries(${target} PRIVATE zm68k m pthread dl)
+		target_link_options(${target} PRIVATE -static)
+	else()
+		target_link_libraries(${target} PRIVATE z m pthread dl)
+	endif()
 endfunction()
 
 emu(x64 cfg vicii ${VICE_COMMON_SRC} ${VICE_X64_SRC})
+if(NOT M68K_LINUX)
 emu(x64sc cfg viciisc ${VICE_COMMON_SRC} ${VICE_X64SC_SRC})
 emu(x64sc-resid cfg-resid viciisc ${VICE_COMMON_SRC} ${VICE_X64SC_SRC} ${RESID_SRC})
 emu(x64-resid cfg-resid vicii ${VICE_COMMON_SRC} ${VICE_X64_SRC} ${RESID_SRC})
@@ -116,8 +169,19 @@ set(RESID2X_SRC ${RESID_SRC})
 list(REMOVE_ITEM RESID2X_SRC ${VICE_SRC}/sid/resid.cc)
 list(APPEND RESID2X_SRC ${CMAKE_CURRENT_SOURCE_DIR}/resid2x_inner.cc ${CMAKE_CURRENT_SOURCE_DIR}/resid2x_engine.c)
 emu(x64-resid2x-rec cfg-resid vicii ${VICE_COMMON_REC} ${CMAKE_BINARY_DIR}/rec/sound.c ${VICE_X64_SRC} ${RESID2X_SRC})
+endif()
 
 # x64-app: x64 with AmiC64's own link-time change to VICE (src/amic64/amic64_autostart.c: autostart looks
 # once a raster line), for PC checks of what AmiC64 runs (tools/phase2/drive_regress.sh)
 emu(x64-app cfg vicii ${VICE_COMMON_SRC} ${VICE_X64_SRC} ${CMAKE_CURRENT_SOURCE_DIR}/../../src/amic64/amic64_autostart.c)
 target_link_options(x64-app PRIVATE -Wl,--wrap=autostart_advance -Wl,--wrap=vsync_do_vsync)
+# AMIC64_ROTX2=ON (test only): the read circuit run twice on demand (src/amic64/amic64_rotx2.c), to check that
+# its modes keep the frame hash
+option(AMIC64_ROTX2 "test: the True 1541 read circuit run twice (AMIC64_ROTX2=s|2)" OFF)
+if(AMIC64_ROTX2)
+	target_sources(x64-app PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../src/amic64/amic64_rotx2.c)
+	if(AMIC64_FAST1541)   # AMIC64_CELL=0: VICE's read passes (fast1541's rotation.c only)
+		set_property(SOURCE ${FAST1541_DIR}/rotation.c APPEND PROPERTY COMPILE_DEFINITIONS AMIC64_CELL_SWITCH)
+	endif()
+	target_link_options(x64-app PRIVATE -Wl,--wrap=rotation_rotate_disk)
+endif()

@@ -196,6 +196,55 @@ static void paula_split14(const unsigned short *s16, int slot, int samples)
 	}
 }
 
+/* Mono (AmiC64, 20 Dec 2026): VICE's sound is mono, so both sides of a block are the same. The 14-bit
+ * path works one side out in fast RAM and copies it to the four chip buffers a long word at a time:
+ * on the PiStorm each chip RAM write crosses the A1200's bus, and the stereo path above wrote four bytes
+ * a sample (1,776 bus writes a PAL frame, against 444 here). The same output byte for byte; side 1's
+ * DC and tone state follow side 0's, for AHI or a later stereo block. AMIC64_AUDOLD set: the old path
+ * (a test aid for timing the two). */
+int Sys_AudioMono;
+#define STAGE_N 1024
+static ULONG aud_stage_hi[STAGE_N / 4], aud_stage_lo[STAGE_N / 4];
+
+static void chip_copy(UBYTE *to, const ULONG *from, int bytes)
+{
+	ULONG *t = (ULONG *)to;
+	const ULONG *f = from;
+	int n = bytes >> 2;
+	while (n-- > 0) *t++ = *f++;
+	if (bytes & 2) { *(UWORD *)t = *(const UWORD *)f; t = (ULONG *)((UWORD *)t + 1); f = (const ULONG *)((const UWORD *)f + 1); }
+	if (bytes & 1) *(UBYTE *)t = *(const UBYTE *)f;
+}
+
+static int paula_mono14(const unsigned short *s16, int slot, int samples)
+{
+	static int old = -1;
+	signed char *hi = (signed char *)aud_stage_hi, *lo = (signed char *)aud_stage_lo;
+	int i;
+	long v;
+	if (old < 0) old = GetVar((STRPTR)"AMIC64_AUDOLD", (STRPTR)hi, 4, 0) >= 0;
+	if (!Sys_AudioMono || old || aud_nch != 4 || samples > STAGE_N) return 0;
+	for (i = 0; i < samples; i++) {
+		v = audio_dc16(0, (long)s16[2 * i]);
+#ifdef USE_TONE
+		v = audio_tone(&tone_paula, Sys_AudioTone, 0, v);
+#endif
+		v >>= 1;                              /* 15 -> 14 bits, as paula_split14 */
+		if (v > 8191) v = 8191; else if (v < -8192) v = -8192;
+		hi[i] = (signed char)(v >> 6); lo[i] = (signed char)(v & 63);
+	}
+	Audio_DcX[1] = Audio_DcX[0]; Audio_DcY[1] = Audio_DcY[0];
+#ifdef USE_TONE
+	tone_paula.x1[1] = tone_paula.x1[0]; tone_paula.x2[1] = tone_paula.x2[0];
+	tone_paula.y1[1] = tone_paula.y1[0]; tone_paula.y2[1] = tone_paula.y2[0];
+#endif
+	chip_copy(aud_buf[0][slot], aud_stage_hi, samples);   /* left high, right high */
+	chip_copy(aud_buf[1][slot], aud_stage_hi, samples);
+	chip_copy(aud_buf[2][slot], aud_stage_lo, samples);   /* right low, left low */
+	chip_copy(aud_buf[3][slot], aud_stage_lo, samples);
+	return 1;
+}
+
 static void aud_feed(void)
 {
 	if (aud_run) {
@@ -223,6 +272,7 @@ static void aud_feed(void)
 
 static LONG aud_vblank(register APTR data __asm("a1"))
 {
+	Sys_StallIrq();
 	aud_feed();
 	return 0;
 }
@@ -232,6 +282,7 @@ static void aud_handler(register APTR data __asm("a1"))
 {
 	custom.intreq = INTF_AUD0;
 	aud_irqs++;
+	Sys_StallIrq();
 	aud_feed();
 }
 
@@ -378,13 +429,15 @@ void Sys_AudioQueue(const unsigned char *s16, int samples)
 	 * (latched when the playing one ends) and the queue; with the queue kept
 	 * below ABUFS - 2 the slot at aud_wr is none of them. */
 	if (Sys_PaceLock && aud_mode && Sys_AudioCount >= 1 && samples == aud_n) {   /* sonic16: see aud_len */
-		if (aud_nch == 4) paula_split14((const unsigned short *)s16, slot, samples - 2);
+		if (paula_mono14((const unsigned short *)s16, slot, samples - 2)) ;
+		else if (aud_nch == 4) paula_split14((const unsigned short *)s16, slot, samples - 2);
 		else paula_split((const unsigned short *)s16, (signed char *)aud_buf[0][slot], (signed char *)aud_buf[1][slot], samples - 2);
 		aud_len[slot] = (samples - 2) >> 1;
 		aud_trims++;
 	} else {
 	aud_len[slot] = aud_n >> 1;
-	if (aud_nch == 4) paula_split14((const unsigned short *)s16, slot, samples);
+	if (paula_mono14((const unsigned short *)s16, slot, samples)) ;
+	else if (aud_nch == 4) paula_split14((const unsigned short *)s16, slot, samples);
 	else paula_split((const unsigned short *)s16, (signed char *)aud_buf[0][slot], (signed char *)aud_buf[1][slot], samples);
 	if (samples < aud_n) {                    /* short block: hold the last level */
 		int c;

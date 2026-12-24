@@ -29,7 +29,7 @@
 #include <stdarg.h>
 
 unsigned long __stack = 256 * 1024;   /* libnix: enlarge the stack at start */
-static const char ver[] __attribute__((used)) = "AmiC64 1.2 beta (VICE 3.10; Amiga layer from Arnold 2.2), GPL-2.0";
+static const char ver[] __attribute__((used)) = "AmiC64 1.2.1 beta (VICE 3.10; Amiga layer from Arnold 2.2), GPL-2.0";
 
 /* ---- diagnostic log ----
  * Buffered (15 Dec 2026): with the drawer on the NAS every flushed line was a network write of
@@ -150,10 +150,11 @@ void Sys_MakeDir(const char *path)
 	if (!l) { l = CreateDir((STRPTR)path); if (l) Sys_Log("created %s", path); }
 	if (l) UnLock(l);
 }
+extern const char Sys_Built[];   /* date and time of this build: a file CMake compiles at every build */
 void Sys_LogStart(int argc)
 {
-	Sys_Log("%s: %s start, built " __DATE__ " " __TIME__ ", attnflags %04x, chip free %lu, fast free %lu", ver + 6,
-		argc ? "Shell" : "Workbench", (unsigned)SysBase->AttnFlags, (unsigned long)AvailMem(MEMF_CHIP), (unsigned long)AvailMem(MEMF_FAST));
+	Sys_Log("%s: %s start, built %s, attnflags %04x, chip free %lu, fast free %lu", ver + 6,
+		argc ? "Shell" : "Workbench", Sys_Built, (unsigned)SysBase->AttnFlags, (unsigned long)AvailMem(MEMF_CHIP), (unsigned long)AvailMem(MEMF_FAST));
 }
 
 extern struct Custom custom;
@@ -2294,6 +2295,58 @@ out:
 	if (a) FreeMem(a, FB);
 	if (b) FreeMem(b, FB);
 	if (c) FreeMem(c, CB);
+}
+
+/* ---- a stalled frame's cause (AmiC64, 23 Dec 2026) ----
+ * One frame in a long session now and then takes ~2.15 s (Times of Lore, Little Computer People), cause not
+ * known. The interrupt that feeds Paula goes on through it: from ~0.3 s into a frame it notes which task has the CPU and
+ * which part of the frame AmiC64 is in, and the frame's end logs them. Costs a few memory reads a frame. */
+#define STALL_IRQS 15
+#define STALL_TASKS 4
+static volatile int stall_stage, stall_irqs;
+static struct Task *stall_t[STALL_TASKS];
+static char stall_name[STALL_TASKS][24];
+static volatile unsigned long stall_tn[STALL_TASKS], stall_sn[4], stall_other;
+static unsigned long stall_vb, stall_disp;
+void Sys_StallIrq(void)               /* in the interrupt that feeds the sound (Paula's, or the VBlank's) */
+{
+	struct Task *t;
+	const char *s;
+	int i, k;
+	if (!stall_stage || ++stall_irqs < STALL_IRQS) return;
+	t = SysBase->ThisTask;
+	stall_sn[stall_stage & 3]++;
+	for (i = 0; i < STALL_TASKS; i++) {
+		if (stall_tn[i] && stall_t[i] == t) { stall_tn[i]++; return; }
+		if (!stall_tn[i]) {
+			s = t ? t->tc_Node.ln_Name : "(idle)";
+			if (!s) s = "(no name)";
+			for (k = 0; k < 23 && s[k]; k++) stall_name[i][k] = s[k];
+			stall_name[i][k] = 0; stall_t[i] = t; stall_tn[i] = 1;
+			return;
+		}
+	}
+	stall_other++;
+}
+void Sys_StallStage(int stage)        /* 1 a frame starts (the emulation), 2 its sound, 3 its picture, 0 it's over */
+{
+	if (stage == 1) {
+		stall_stage = 0;
+		if (stall_irqs >= STALL_IRQS) { memset((void *)stall_tn, 0, sizeof stall_tn); memset((void *)stall_sn, 0, sizeof stall_sn); stall_other = 0; }
+		stall_irqs = 0;
+		stall_vb = GfxBase->VBCounter; stall_disp = SysBase->DispCount;
+	}
+	stall_stage = stage;
+}
+void Sys_StallReport(long frame, unsigned long us)   /* after stage 0 */
+{
+	int i;
+	Sys_Log("stall: frame %ld, %lu us: %lu VBlanks, %lu task switches, %d sound interrupts; in emulation %lu, sound %lu, picture %lu",
+		frame, us, (unsigned long)GfxBase->VBCounter - stall_vb, (unsigned long)SysBase->DispCount - stall_disp, stall_irqs,
+		stall_sn[1], stall_sn[2], stall_sn[3]);
+	for (i = 0; i < STALL_TASKS && stall_tn[i]; i++)
+		Sys_Log("stall: %s had the CPU at %lu of them%s", stall_name[i], stall_tn[i], stall_t[i] == FindTask(NULL) ? " (AmiC64)" : "");
+	if (stall_other) Sys_Log("stall: other tasks at %lu", stall_other);
 }
 
 void Sys_Heartbeat(long frame, long behind_us)

@@ -52,6 +52,7 @@ extern int Sys_AudioTone;            /* hdmifilt: the sound's low-pass, Paula an
 /* Sound capture (amiga_audrec.c, AmiC64 14 Dec 2026): the core's blocks, the blocks as Paula/AHI gets them,
  * and the order they played in (drops, repeats), kept in memory and written by Sys_AudioRecSave:
  * base-core.wav, base-queued.wav, base.wav (as played), base.txt. */
+extern int Sys_AudioMono;               /* the core's sound is mono: one side worked out, copied to both */
 extern int Sys_Audio14;                 /* 14-bit Paula (4 channels), set before Sys_AudioOpen */
 extern volatile int Sys_AudioRecOn;
 int  Sys_AudioRecStart(unsigned long seconds);
@@ -126,7 +127,8 @@ struct SysMenu {
 	int paula14;             /* Paula 14-bit (4 channels), the default */
 	int drivelight;          /* AmiC64: the drive 8 / tape light in the picture's corner (on by default) */
 	int palette;             /* AmiC64: 0 VICE's own, 1 Colodore, 2 Pepto (17 Dec 2026, 1.2) */
-	int paddles;             /* AmiC64: the mouse (Amiga port 1) as the C64's two paddles (1.2) */
+	int paddles;             /* AmiC64: the mouse in the C64's port 1: 0 none, 1 paddles (1.2), 2 a 1351 mouse (1.2.1) */
+	int mouse_picked;        /* AmiC64: Controls > Mouse was used in this visit to the menu (the host clears it) */
 	int autovideo;           /* AmiC64: PAL or NTSC as GameBase64 has the game (PROGDIR:GameBase64.db), on by default */
 	char gb64file[SYS_PATH]; /* AmiC64: the GameBase64 .mdb picked by Import GameBase64 */
 	int reu;                 /* AmiC64: the RAM expansion (REU) in KB, 0 = none (on Power ON) */
@@ -266,6 +268,9 @@ void Sys_Message(const char *text);  /* requester */
  * hardware leaves a trace. Sys_LogOpen truncates it; Sys_Log appends. */
 void Sys_LogOpen(void);
 void Sys_Heartbeat(long frame, long behind_us);   /* one log line about once a second */
+void Sys_StallStage(int stage);   /* 1 a frame starts (the emulation), 2 its sound, 3 its picture, 0 over */
+void Sys_StallIrq(void);          /* the audio interrupt's look at who has the CPU in a stalled frame */
+void Sys_StallReport(long frame, unsigned long us);
 extern int Sys_PadType;             /* 0 standard 2-button joystick, 1 CD32 pad (no auto-detection) */
 extern int Sys_NoCD32;               /* NOCD32: port 2 as a plain 2-button joystick */
 extern int Sys_PalAll;              /* PALALL: reload the whole palette every frame */

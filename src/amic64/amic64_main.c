@@ -107,7 +107,7 @@ void amic64_trace_write(void)
     }
 }
 
-static const char ver[] __attribute__((used)) = "$VER: AmiC64 1.2 beta (17.12.2026) GPL-2.0";
+static const char ver[] __attribute__((used)) = "$VER: AmiC64 1.2.1 beta (24.12.2026) GPL-2.0";
 
 /* -soundrate 22255: 444 samples per PAL C64 frame (19656 cycles at 985248 Hz), Arnold's Paula block
  * (VICE 3.10 draws every frame outside warp: no -refresh); -residsamp 0: reSID's fast sampling (the
@@ -143,6 +143,10 @@ int main(int argc, char **argv)
     for (i = 0; i < NDEF; i++) {
         extern char Sys_ViceLogT[];
         av[n++] = strcmp(defaults[i], "T:AmiC64-vice.log") ? (char *)defaults[i] : Sys_ViceLogT;   /* this copy's own (Sys_Tag) */
+    }
+    {   /* test aid: AMIC64_VICEARG=<one VICE word>, e.g. -VICIIvcache */
+        const char *x = getenv("AMIC64_VICEARG");
+        if (x != NULL && *x) av[n++] = (char *)x;
     }
     /* the icons or Shell words, the prefs, the ROM check; the model, SID and drive words for VICE */
     n = amic64_ui_start(argc, argv, av, n, &rc);

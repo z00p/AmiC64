@@ -1,4 +1,4 @@
-AmiC64 for Amiga 1.2 beta (17.12.2026)
+AmiC64 for Amiga 1.2.1 beta (24.12.2026)
 ======================================
 Commodore 64 emulator for AGA and RTG Amigas, built on VICE 3.10.
 VICE (c) the VICE team; Amiga version by z00p. GPL-2.0 (see COPYING).
@@ -109,7 +109,7 @@ The menu
   Sound     sound on/off, SID quality and chip, tone, Paula 14-bit, Paula or
             AHI output and the AHI mode
   Controls  keyboard as joystick, swap joystick ports, Pad 1 and Pad 2, USB
-            pads, mouse as paddles, key maps and the key map editor
+            pads, mouse (paddles or 1351), key maps and the key map editor
   Display   video mode, RTG mode, RTG scanlines, palette, drive light
   Save Prefs writes the settings to the icon's own file (AGA or RTG). Save
   for game keeps them for that game only, in the Game Prefs drawer; Forget
@@ -197,11 +197,12 @@ Joystick and pads
   for two players (port 1 is then no longer the mouse). CD32 pads work;
   try KTRL CD32+ if the buttons flicker.
   Keyboard as joystick plays without a pad (cursor keys or the numeric pad).
-  Mouse as paddles (Controls): any mouse turns the C64's paddle, a USB mouse
-  or one in Amiga port 1, with the left button as fire. The paddle goes in
-  the C64's port 1 (port 2 with the ports swapped), which is then not a
-  joystick. For Arkanoid: turn it on, then pick Paddles in the game's own
-  menu. Save for game keeps it for just that game.
+  Mouse (Controls): any mouse, a USB one or one in Amiga port 1, goes in the
+  C64's port 1 (port 2 with the ports swapped), which is then not a
+  joystick. Paddles turns the C64's paddle, left button as fire: for
+  Arkanoid, pick it and then Paddles in the game's own menu. 1351 mouse
+  makes it a Commodore 1351, for GEOS and paint programs. Save for game
+  keeps either for just that game.
 
 Key map
   Controls > Key map has ready-made ones (Space as fire, Q A O P as a
@@ -234,9 +235,14 @@ Display
   minutes with a blank screen. Display > Drive light turns it off.
 
 Known issues
-  True 1541     While the True 1541 is busy loading, a PiStorm A1200 runs a
-                little below full speed (around 95%), so loading takes a bit
-                longer than on a C64. Games run at full speed once loaded.
+  True 1541     Most disks now load at or close to full speed on a PiStorm
+                A1200, with the odd stutter. The hardest copy protection
+                (V-MAX, for one) still runs a little slow while it loads.
+                Games run at full speed once loaded.
+  Freeze        Very rarely the picture and sound stop for about two seconds,
+                then carry on. We don't know why yet. If it happens to you,
+                quit AmiC64 and send us AmiC64.log from its drawer: it now
+                notes what was going on.
   Disks         .nib disk images aren't supported (VICE can't read them);
                 convert them to .g64 first.
   Network       Starting AmiC64 straight from a network share (SMB) once
@@ -255,6 +261,17 @@ Licence
   GPL-2.0, as VICE (see COPYING). The source is on GitHub (z00p/AmiC64).
 
 History
+  1.2.1 beta (24.12.2026)  Quicker True 1541, .g64 disks above all: Bounder
+                         now loads at full speed most of the time. 1351 mouse
+                         for GEOS and paint programs (Controls > Mouse).
+                         Fixed: some interrupts were noticed slightly late
+                         (Times of Lore on disk, Miner 2049'er, Blackwyche
+                         and others). RTG: AmiC64 could miss the screen's
+                         refresh at Power ON, and the picture could tear:
+                         much rarer now. A mouse setting picked before
+                         Power ON went back to the saved one for a new game.
+                         Less work a frame for sound, cartridges and keys.
+                         The title bar shows when AmiC64 was built.
   1.2 beta (17.12.2026)  Fast tape: tapes load flat out, two to five times a
                          datasette. Fast first load for True 1541 disk
                          games. Palettes: Colodore (new default), Pepto or

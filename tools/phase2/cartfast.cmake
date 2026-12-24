@@ -1,0 +1,41 @@
+# AmiC64's cartridge reads (cartfast.py): build-dir copies of KVICE's c64/cart/c64cartmem.c and nine small
+# cartridge files take the place of the originals. Cartridge ROM reads test the slot carts' enable flags
+# in place instead of calling a getter in another file (same values, nothing cached).
+# -DAMIC64_CARTFAST_CHECK=ON: every replaced call done both ways and compared (aborts on a difference).
+# Include after the source lists are complete and before anything copies them.
+option(AMIC64_CARTFAST "Cartridge ROM reads without the slot getter calls (same emulation)" ON)
+option(AMIC64_CARTFAST_CHECK "cartfast: compare every replaced getter with VICE's own (test builds)" OFF)
+if(AMIC64_CARTFAST)
+	find_program(AMIC64_PYTHON3 python3 NO_CMAKE_FIND_ROOT_PATH)
+	if(NOT AMIC64_PYTHON3)
+		message(FATAL_ERROR "AMIC64_CARTFAST needs python3 on the build host (or -DAMIC64_CARTFAST=OFF)")
+	endif()
+	set(CARTFAST_DIR ${CMAKE_BINARY_DIR}/cartfast)
+	set(CARTFAST_MODE "")
+	if(AMIC64_CARTFAST_CHECK)
+		set(CARTFAST_MODE check)
+	endif()
+	execute_process(COMMAND ${AMIC64_PYTHON3} -I ${CMAKE_CURRENT_LIST_DIR}/cartfast.py ${VICE_SRC} ${CARTFAST_DIR} ${CARTFAST_MODE}
+		RESULT_VARIABLE CARTFAST_RC OUTPUT_QUIET)
+	if(NOT CARTFAST_RC EQUAL 0)
+		message(FATAL_ERROR "cartfast.py failed: KVICE's cartridge files changed? (-DAMIC64_CARTFAST=OFF builds without)")
+	endif()
+	set(CARTFAST_FILES c64cartmem.c magicvoice.c ieeeflash64.c ramlink.c dqbb.c expert.c isepic.c ramcart.c mmc64.c c64tpi.c)
+	set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_LIST_DIR}/cartfast.py
+		${VICE_SRC}/c64/cart/c64-generic.c)
+	foreach(f ${CARTFAST_FILES})
+		set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${VICE_SRC}/c64/cart/${f})
+		set(CARTFAST_FOUND 0)
+		foreach(list_name VICE_COMMON_SRC VICE_X64_SRC)
+			list(FIND ${list_name} ${VICE_SRC}/c64/cart/${f} CARTFAST_AT)
+			if(NOT CARTFAST_AT LESS 0)
+				list(REMOVE_ITEM ${list_name} ${VICE_SRC}/c64/cart/${f})
+				list(APPEND ${list_name} ${CARTFAST_DIR}/${f})
+				set(CARTFAST_FOUND 1)
+			endif()
+		endforeach()
+		if(NOT CARTFAST_FOUND)
+			message(FATAL_ERROR "cartfast: c64/cart/${f} is not in VICE_COMMON_SRC or VICE_X64_SRC")
+		endif()
+	endforeach()
+endif()

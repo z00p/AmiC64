@@ -25,6 +25,13 @@ CIA (core/ciacore.c, read in SourceForge's web view, 16 Dec 2026):
   saved value (it took filter_state).
 - Not needed: r46440 (rotation reset with the drive clock): KVICE resets the rotation in cpu_reset() and
   rotation_rotate_disk() restarts from the current clock when the drive clock went back.
+
+KVICE's own (23 Dec 2026; upstream VICE has no event clock):
+- interrupt.c: interrupt_cpu_status_reset() cleared cs->event_clk with the rest of the struct, and the main CPU
+  sets it only once, before its first reset. So interrupt_event_wake() did nothing, and an interrupt raised by a
+  register write (not by an alarm) waited for the next alarm. The pointer is now kept. Against VICE's own tests
+  before every opcode: 358 OneLoad64 carts, 1503 frames each, all equal; without the fix 5 of them differ
+  (Glider Rider, Blackwyche, Deathscape, Miner 2049'er, Out Run).
 """
 import os
 import sys
@@ -207,6 +214,28 @@ static uint8_t read_prb(via_context_t *via_context)
     }
 """)
 
+# ---- interrupt.c ----
+rel = "interrupt.c"
+q = load(rel)
+rep = patcher(rel, q)
+q = rep(q, """    char **int_name;
+
+    num_ints = cs->num_ints;
+""", """    char **int_name;
+    CLOCK *event_clk = cs->event_clk;
+
+    num_ints = cs->num_ints;
+""")
+q = rep(q, """    cs->last_opcode_info_ptr = last_opcode_info_ptr;
+
+    cs->num_last_stolen_cycles = 0;
+""", """    cs->last_opcode_info_ptr = last_opcode_info_ptr;
+    cs->event_clk = event_clk;  /* AmiC64: kept, the CPU loop sets it only once */
+    interrupt_event_wake(cs);
+
+    cs->num_last_stolen_cycles = 0;
+""")
+
 # ---- drive/rotation.c ----
 rel = "drive/rotation.c"
 r = load(rel)
@@ -215,7 +244,7 @@ rep = patcher(rel, r)
 r = rep(r, "        rotation[dnr].filter_last_state = drive->snap_filter_state;\n",
         "        rotation[dnr].filter_last_state = drive->snap_filter_last_state;\n")
 
-for rel, s in (("core/ciacore.c", cia), ("drive/iec/via1d1541.c", v), ("drive/rotation.c", r)):
+for rel, s in (("core/ciacore.c", cia), ("drive/iec/via1d1541.c", v), ("drive/rotation.c", r), ("interrupt.c", q)):
     nl = "\r\n" if "\r\n" in s else "\n"
     save(rel, (HEAD % rel).replace("\n", nl) + s)
-print("upstream.py: ciacore.c, via1d1541.c, rotation.c written to", out)
+print("upstream.py: ciacore.c, via1d1541.c, rotation.c, interrupt.c written to", out)

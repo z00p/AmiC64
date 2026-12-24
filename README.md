@@ -55,11 +55,12 @@ Screenshots from VICE's x64, the core AmiC64 runs. Games are their makers' own; 
   `src/amiga/SOURCE.txt`.
 - `tools/phase2/amiga`: the CMake build for the Amiga.
 - `tools/phase2`: reSID at twice the rate (`resid2x_*`) and the shared reSID patches.
-- `tools/phase2/fast1541.py`, `fastcia.py`: build-time patches for a faster True 1541 and faster CIA
-  timers, exact to the cycle. They write patched copies of a few VICE files into the build
+- `tools/phase2/fast1541.py`, `fastcia.py`, `vicdiv.py`, `keyscan.py`, `cartfast.py`: build-time
+  patches for a faster True 1541, CIA timers, VIC-II raster position, keyboard reads and cartridge
+  ROM reads, with the same emulation. They write patched copies of a few VICE files into the build
   directory; KVICE itself stays unchanged.
-- `tools/phase2/upstream.py`: six fixes from VICE after 3.10 (CIA timers and TOD, the 1541's VIA1),
-  applied the same way (`AMIC64_UPSTREAM`, on by default).
+- `tools/phase2/upstream.py`: six fixes from VICE after 3.10 (CIA timers and TOD, the 1541's VIA1)
+  and one for KVICE (interrupts noticed late), applied the same way (`AMIC64_UPSTREAM`, on by default).
 - `tools/menu`: the icon and logo makers.
 
 ## Building

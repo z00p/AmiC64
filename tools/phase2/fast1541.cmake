@@ -9,7 +9,10 @@ if(AMIC64_FAST1541)
 		message(FATAL_ERROR "AMIC64_FAST1541 needs python3 on the build host (or -DAMIC64_FAST1541=OFF)")
 	endif()
 	set(FAST1541_DIR ${CMAKE_BINARY_DIR}/fast1541)
+	# test builds only: a fast1541.py test mode (stats, shadow, lockstep... see fast1541.py)
+	set(AMIC64_FAST1541_MODE "" CACHE STRING "test only: fast1541.py test mode (empty for a normal build)")
 	execute_process(COMMAND ${AMIC64_PYTHON3} -I ${CMAKE_CURRENT_LIST_DIR}/fast1541.py ${AMIC64_UP_ARGS} ${VICE_SRC} ${FAST1541_DIR}
+		${AMIC64_FAST1541_MODE}
 		RESULT_VARIABLE FAST1541_RC)
 	if(NOT FAST1541_RC EQUAL 0)
 		message(FATAL_ERROR "fast1541.py failed: KVICE's drive files changed? (-DAMIC64_FAST1541=OFF builds without)")

@@ -1,0 +1,32 @@
+# AmiC64's VIC-II without 64-bit divisions (vicdiv.py): build-dir copies of the vicii/*.c files that use
+# VICII_RASTER_Y / VICII_RASTER_CYCLE / VICII_LINE_START_CLK take the place of the originals, with the
+# macros done in 32-bit arithmetic (same results). KVICE stays as it is.
+# Include after the source lists are complete and before anything copies them.
+option(AMIC64_VICDIV "VIC-II raster position without 64-bit divisions (patched copies, same emulation)" ON)
+if(AMIC64_VICDIV)
+	find_program(AMIC64_PYTHON3 python3 NO_CMAKE_FIND_ROOT_PATH)
+	if(NOT AMIC64_PYTHON3)
+		message(FATAL_ERROR "AMIC64_VICDIV needs python3 on the build host (or -DAMIC64_VICDIV=OFF)")
+	endif()
+	set(VICDIV_DIR ${CMAKE_BINARY_DIR}/vicdiv)
+	execute_process(COMMAND ${AMIC64_PYTHON3} -I ${CMAKE_CURRENT_LIST_DIR}/vicdiv.py ${VICE_SRC} ${VICDIV_DIR}
+		RESULT_VARIABLE VICDIV_RC OUTPUT_QUIET)
+	if(NOT VICDIV_RC EQUAL 0)
+		message(FATAL_ERROR "vicdiv.py failed: KVICE's vicii files changed? (-DAMIC64_VICDIV=OFF builds without)")
+	endif()
+	set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_LIST_DIR}/vicdiv.py)
+	foreach(f vicii vicii-mem vicii-irq vicii-phi1 vicii-sprites vicii-fetch vicii-snapshot)
+		set(VICDIV_FOUND 0)
+		foreach(list_name VICE_COMMON_SRC VICE_X64_SRC)
+			list(FIND ${list_name} ${VICE_SRC}/vicii/${f}.c VICDIV_AT)
+			if(NOT VICDIV_AT LESS 0)
+				list(REMOVE_ITEM ${list_name} ${VICE_SRC}/vicii/${f}.c)
+				list(APPEND ${list_name} ${VICDIV_DIR}/${f}.c)
+				set(VICDIV_FOUND 1)
+			endif()
+		endforeach()
+		if(NOT VICDIV_FOUND)
+			message(FATAL_ERROR "vicdiv: vicii/${f}.c is not in VICE_COMMON_SRC or VICE_X64_SRC")
+		endif()
+	endforeach()
+endif()

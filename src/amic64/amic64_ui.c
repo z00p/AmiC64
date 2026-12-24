@@ -138,7 +138,7 @@ static int setting(struct SysMenu *m, const char *name, const char *v)
     else if (word_is(name, "diskwrite")) m->diskwrite = atoi(v) != 0;
     else if (word_is(name, "joykeys")) { i = atoi(v); if (i >= 0 && i <= 3) m->joykeys = i; }
     else if (word_is(name, "swapports")) m->swapports = atoi(v) != 0;
-    else if (word_is(name, "paddles")) m->paddles = atoi(v) != 0;
+    else if (word_is(name, "paddles")) { int p = atoi(v); m->paddles = p >= 0 && p <= 2 ? p : 1; }   /* 2: a 1351 mouse */
     else if (word_is(name, "pad")) { i = atoi(v); if (i >= 0 && i <= 2) m->pad = i; }
     else if (word_is(name, "pad2")) { if ((i = Sys_ParsePad2(v)) >= 0) m->pad2 = i; }
     else if (word_is(name, "usbpads")) m->usbpads = atoi(v) != 0;
@@ -275,6 +275,7 @@ static void game_prefs_apply(void)
 {
     char path[SYS_PATH];
     struct SysMenu g;
+    int pick = amic64_menu.paddles;
     if (gb64_set >= 0) {   /* the user's own model again after a GameBase64 game */
         if (amic64_menu.model == gb64_set) amic64_menu.model = gb64_user;
         gb64_set = -1;
@@ -284,13 +285,16 @@ static void game_prefs_apply(void)
     amic64_menu.game_prefs = 0;
     {   /* Mouse as paddles takes a joystick port: a tick for one game (Arkanoid) mustn't follow the next
            one (A1200, 17 Dec 2026: Maniac Mansion reads port 1). Another game: the prefs file's setting
-           (not the session's: menu changes go into it at Continue). */
+           (not the session's: menu changes go into it at Continue). Unless Controls > Mouse was used on this
+           visit to the menu: then it's for the game being started (A1200, 24 Dec 2026: 1351 mouse picked,
+           then a new program loaded, and Power ON put the mouse back to Off). */
         static char paddles_game[sizeof game_name];
         if (strcmp(paddles_game, game_name)) {
-            if (amic64_menu.paddles != saved_paddles) Sys_Log("paddles: back to the saved setting for a new game");
+            if (amic64_menu.paddles != saved_paddles && !amic64_menu.mouse_picked) Sys_Log("paddles: back to the saved setting for a new game");
             amic64_menu.paddles = global.paddles = saved_paddles;
             strcpy(paddles_game, game_name);
         }
+        if (amic64_menu.mouse_picked) amic64_menu.paddles = pick;
     }
     if (!game_name[0]) return;
     game_prefs_path(path);
@@ -496,11 +500,15 @@ static void apply_settings(void)
         Sys_Log("drive 8: %s", m->truedrive ? "true 1541" : "virtual");
     }
     if (m->paddles * 2 + m->swapports != applied_paddles) {   /* Mouse as paddles: in port 1 (port 2 when swapped) */
-        resources_set_int("JoyPort1Device", m->paddles && !m->swapports ? JOYPORT_ID_PADDLES : JOYPORT_ID_JOYSTICK);
-        resources_set_int("JoyPort2Device", m->paddles && m->swapports ? JOYPORT_ID_PADDLES : JOYPORT_ID_JOYSTICK);
-        resources_set_int("Mouse", m->paddles);
+        int dev = m->paddles == 2 ? JOYPORT_ID_MOUSE_1351 : m->paddles ? JOYPORT_ID_PADDLES : JOYPORT_ID_JOYSTICK;
+        /* Mouse off first: VICE takes the mouse device out of a port only while the mouse is off */
+        resources_set_int("Mouse", 0);
+        resources_set_int("JoyPort1Device", !m->swapports ? dev : JOYPORT_ID_JOYSTICK);
+        resources_set_int("JoyPort2Device", m->swapports ? dev : JOYPORT_ID_JOYSTICK);
+        resources_set_int("Mouse", m->paddles != 0);
         applied_paddles = m->paddles * 2 + m->swapports;
-        Sys_Log("paddles: %s", m->paddles ? (m->swapports ? "mouse in port 2" : "mouse in port 1") : "off");
+        Sys_Log("mouse: %s%s", m->paddles == 2 ? "1351 mouse" : m->paddles ? "paddles" : "off",
+                m->paddles ? (m->swapports ? " in port 2" : " in port 1") : "");
     }
     if (!m->diskwrite != applied_ro) {
         resources_set_int("AttachDevice8d0Readonly", !m->diskwrite);
@@ -912,6 +920,7 @@ void amic64_menu_run(void)
         }
         break;
     }
+    m->mouse_picked = 0;
     if (!m->game_prefs) copy_settings(&global, m);   /* menu changes are the session's settings */
     if (!amic64_host_resume()) {
         say("The display didn't open.");

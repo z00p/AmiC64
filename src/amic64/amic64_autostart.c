@@ -117,13 +117,17 @@ struct video_canvas_s;
 void __real_vsync_do_vsync(struct video_canvas_s *c);
 void mouse_move(float dx, float dy);
 void paddles_button_left(int pressed);
+void mouse_1351_button_left(int pressed);
+void mouse_1351_button_right(int pressed);
 void __wrap_vsync_do_vsync(struct video_canvas_s *c)
 {
     static long frame;
-    static int ptest = -1;
+    static int ptest = -1, mtest = -1;
 
     if (ptest < 0) {                         /* AMIC64_PADDLETEST=1: mouse moves for the paddle test */
         ptest = getenv("AMIC64_PADDLETEST") != NULL;
+        const char *e = getenv("AMIC64_MOUSETEST");  /* =1, or the frame to start at (default 300) */
+        mtest = e ? (atoi(e) > 1 ? atoi(e) : 300) : 0;
     }
     frame++;
     if (ptest) {                             /* Arkanoid: fire past the title, P, fire; then right, left, right */
@@ -132,6 +136,15 @@ void __wrap_vsync_do_vsync(struct video_canvas_s *c)
         else if (frame >= 4400 && frame < 4700) mouse_move(3.0f, 0.0f);
         if (frame == 2950 || frame == 3300 || frame == 3600) paddles_button_left(1);
         if (frame == 2960 || frame == 3310 || frame == 3610) paddles_button_left(0);
+    }
+    if (mtest) {                             /* AMIC64_MOUSETEST=1 (with -mouse -controlport1device 3): a 1351 */
+        long t = frame - mtest + 300;        /* the steps below are for a start at frame 300 */
+        if (t >= 300 && t < 340) mouse_move(2.0f, 0.0f);       /* right */
+        else if (t >= 400 && t < 440) mouse_move(0.0f, 2.0f);  /* down (screen moves, as from Intuition) */
+        if (t == 500) mouse_1351_button_left(1);
+        if (t == 540) mouse_1351_button_left(0);
+        if (t == 600) mouse_1351_button_right(1);
+        if (t == 640) mouse_1351_button_right(0);
     }
     amic64_fastboot_poll();
     __real_vsync_do_vsync(c);

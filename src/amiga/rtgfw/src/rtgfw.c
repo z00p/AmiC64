@@ -744,6 +744,7 @@ static struct {
 	u64 t_first;                /* E-clock of the first present not yet written */
 	ULONG pan_back_max, pan_held, pair_max, pair_long, wait_n; u64 wait_sum, wait_max;   /* rtg17: pan back (us), back pans that waited for a blank, whole pair (us), pairs over 5 ms, present->write */
 	ULONG mirrors;   /* rtg17: page 1 refreshed (vt_mirror) */
+	int rescued;               /* vt_rescue: readings held up, left out of the calibration */
 	int pan_off, calib_tries;   /* rtg17: the anchor pan's RyOffset (0: the same place), calibrations tried */
 	int pres_pending;   /* rtg17: a frame (not only a palette change) waits to be written */
 	u64 t_run; ULONG held_at[8];   /* rtg17: the end of the calibration; when (ms after it) pans back waited (the first 8) */
@@ -751,7 +752,7 @@ static struct {
 	int front;                  /* flip18: the page on show and written to (0 or 1; rtg_x_pan_flip) */
 	ULONG flips, flip_skips;
 	int anchor_iv; ULONG backoffs;   /* vsync19: seconds between anchors (1 at first, then 4; doubled after a pan that missed, up to 16) */
-	volatile u64 pan_low_t; volatile BYTE pan_pri; ULONG unsticks; u64 unstick_max;   /* AmiC64 (16 Dec 2026): a pan below the caller, its start; the task's own priority; raised by the caller */
+	volatile u64 pan_low_t; volatile BYTE pan_pri; ULONG unsticks; u64 unstick_max; int pan_raised; ULONG raised_skips;   /* AmiC64 (16 Dec 2026): a pan below the caller, its start; the task's own priority; raised by the caller */
 	u64 t_write, t_mirror_end; ULONG mirror_us;   /* LATEDIAG (vsync19): the last write's start, the last mirror's end and length */    /* flip18: anchors that flipped the pages; anchors put off (a frame waited) */
 } V ={ 0, 0, 0, -1, 0, 0, 0, 1 };
 static int vt_start(void);
@@ -1322,6 +1323,7 @@ static u64 vt_pan_flip(void)
 	int fb = rtg_x_pan_forbid;
 	struct Task *me = FindTask(NULL);
 	BYTE p0 = me->tc_Node.ln_Pri;
+	ULONG u0 = V.unsticks;
 	if (rtg_x_pan_lowpri) { V.pan_pri = p0; V.pan_low_t = t1; SetTaskPri(me, V.owner->tc_Node.ln_Pri - 1); }
 	if (fb) Forbid();
 	vp->RasInfo->RyOffset = (WORD)(V.front ? 0 : V.pan_off);
@@ -1329,6 +1331,7 @@ static u64 vt_pan_flip(void)
 	t = eclock();
 	if (fb) Permit();
 	if (rtg_x_pan_lowpri) { SetTaskPri(me, p0); V.pan_low_t = 0; }   /* in this order: the caller may raise it until the mark goes */
+	V.pan_raised = (V.unsticks != u0);   /* from Arnold 2.4 a855f3e (17 Dec 2026): raised by the caller, so t is when this task got the CPU back, not the blank */
 	V.front ^= 1;
 	V.flips++;
 	d = ticks_us(t - t1);
@@ -1347,6 +1350,64 @@ static u64 vt_next_blank(u64 t)
 	if (t <= V.vb) return V.vb;
 	k = (((t - V.vb) << 16) + V.per_fx - 1) / V.per_fx;
 	return V.vb + ((k * V.per_fx) >> 16);
+}
+
+/* VT_FIT (AmiC64, 23 Dec 2026): the blanks from 9 readings when some were held up. A pan returns at a blank
+ * start or later, never earlier, so a held-up reading is only ever late. On the A1200 good readings agree to
+ * ~2 us, but in 2 of 5 starts one or two came 425-530 us late: over vt_calibrate's 400 us, in all its tries, and
+ * the session fell back to plain direct writes. Here the period is the step most of the others agree with,
+ * and a reading counts if it is on the blanks the earliest ones name. a: E-clock readings, tk(us): ticks.
+ * Wants 3 steps that agree and 6 of the 9 readings on time; none over 2 ms late. 1 and the period (16.16
+ * ticks), the first and last on-time readings and the blanks between them; 0 if they don't fit. */
+static int vt_fit(const u64 *a, u64 t8000, u64 t25000, u64 t20, u64 t40, u64 t2000, u64 *per_fx, int *first, int *last, ULONG *blanks)
+{
+	u64 per, sum = 0, d, e;
+	long long res[9], rmin = 0;
+	ULONG kk[9], k = 0;
+	int i, j, n, best = -1, bestn = 0, ok = 0;
+	for (i = 0; i < 8; i++) {            /* the step with the most others within 20 us */
+		d = a[i + 1] - a[i];
+		if (d < t8000 || d > t25000) continue;
+		for (j = n = 0; j < 8; j++) { e = a[j + 1] - a[j]; if (e + t20 >= d && e <= d + t20) n++; }
+		if (n > bestn) { bestn = n; best = i; }
+	}
+	if (bestn < 3) return 0;
+	d = a[best + 1] - a[best];
+	for (j = 0; j < 8; j++) { e = a[j + 1] - a[j]; if (e + t20 >= d && e <= d + t20) sum += e; }
+	per = (sum << 16) / bestn;
+	kk[0] = 0; res[0] = 0;
+	for (i = 1; i < 9; i++) {
+		ULONG s = (ULONG)((((a[i] - a[i - 1]) << 16) + per / 2) / per);
+		if (s < 1 || s > 3) return 0;
+		kk[i] = k += s;
+		res[i] = (long long)(a[i] - a[0]) - (long long)((k * per) >> 16);
+		if (res[i] < rmin) rmin = res[i];
+	}
+	*first = *last = -1;
+	for (i = 0; i < 9; i++) {
+		if (res[i] - rmin > (long long)t2000) return 0;
+		if (res[i] - rmin > (long long)t40) continue;
+		if (*first < 0) *first = i;
+		*last = i; ok++;
+	}
+	if (ok < 6) return 0;
+	*blanks = kk[*last] - kk[*first];
+	*per_fx = ((a[*last] - a[*first]) << 16) / *blanks;
+	return 1;
+}
+/* VT_FIT end */
+
+/* the readings vt_calibrate's own test turned down: 1 if vt_fit finds the blanks in them */
+static int vt_rescue(const u64 *a)
+{
+	int first, last;
+	ULONG nb;
+	u64 per;
+	if (!vt_fit(a, us_ticks(8000), us_ticks(25000), us_ticks(20), us_ticks(40), us_ticks(2000), &per, &first, &last, &nb)) return 0;
+	V.per_fx = per; V.vb0 = a[first]; V.nb = nb; V.vb = a[last]; V.last_anchor = a[8];
+	V.st.period_us = (ULONG)((per * 1000000ull / R.efreq) >> 16);
+	V.rescued = 1;
+	return 1;
 }
 
 /* 9 anchors, each 2 ms after the last blank (so the next pan waits for the next
@@ -1371,11 +1432,11 @@ static int vt_calibrate(void)
 		if (n >= (int)sizeof V.calib) n = sizeof V.calib - 1;
 	}
 	V.st.period_us = dmin;
-	if (dmin < 8000 || dmin > 25000) return 0;
+	if (dmin < 8000 || dmin > 25000) return vt_rescue(a);
 	for (i = 0; i < 8; i++) {
 		k = (d[i] + dmin / 2) / dmin;
-		if (k < 1 || k > 3) return 0;
-		if (d[i] > k * dmin + 400 || d[i] + 400 < k * dmin) return 0;
+		if (k < 1 || k > 3) return vt_rescue(a);
+		if (d[i] > k * dmin + 400 || d[i] + 400 < k * dmin) return vt_rescue(a);
 		K += k;
 	}
 	/* the period from the last run of single steps (3 Nov 2026): a reading held up by ~150 us
@@ -1426,6 +1487,10 @@ static void vt_anchor(int flip)
 	e = (int32_t)((int64_t)(r - p) * 1000000 / (int64_t)R.efreq);
 #endif
 	V.st.anchors++;
+	if (V.pan_raised) {   /* from Arnold 2.4 a855f3e: the reading is the caller's present, up to half a frame off (A1200 RTG + AHI, 6 of 11 anchors 1.5-8 ms off): the phase holds */
+		V.pan_raised = 0; V.raised_skips++; V.last_anchor = eclock();
+		return;
+	}
 	while (e > per / 2) e -= per;                            /* the predicted blank nearest the reading */
 	if (e > 1500 || e < -1500) V.st.anchor_fails++;          /* counted (the phase was off), still used */
 	if (e > VT_LATE_OK) r -= us_ticks((ULONG)e / 2);          /* late: maybe held up, half way */
@@ -1606,7 +1671,7 @@ static int vt_start(void)
 	V.t_first = V.t_run = 0; V.pres_pending = 0; V.mirrors = 0;
 	V.front = 0; V.flips = V.flip_skips = 0;
 	V.pan_off = rtg_x_pan_lines < 0 || rtg_x_pan_lines > R.scr_h ? R.scr_h : rtg_x_pan_lines; V.pan_back_max = V.pan_held = V.pair_max = V.pair_long = V.wait_n = 0; V.wait_sum = V.wait_max = 0;
-	V.calib[0] = 0;
+	V.calib[0] = 0; V.rescued = 0;
 	InitSemaphore(&V.sem);
 	V.stage = malloc((long)R.vis_w * R.vis_h);
 	V.pend = calloc(R.vis_h, 1);
@@ -1651,7 +1716,7 @@ static int vt_start(void)
 		return 0;
 	}
 	V.st.pri = pri;
-	logf_(1, "rtgfw: vblank timing: refresh %lu us (steps%s), task pri %d", (unsigned long)V.st.period_us, V.calib, pri);
+	logf_(1, "rtgfw: vblank timing: refresh %lu us (steps%s%s), task pri %d", (unsigned long)V.st.period_us, V.calib, V.rescued ? "; held-up readings left out" : "", pri);
 	return 1;
 }
 
@@ -1679,8 +1744,8 @@ static void vt_stop(void)
 	      (unsigned long)vt_lock_fails, (int)R.scr->ViewPort.RasInfo->RyOffset, V.front);
 	vt_lock_fails = 0;
 #endif
-	logf_(1, "rtgfw: pans raised back above the caller: %lu (waited up to %lu us below it)", (unsigned long)V.unsticks, (unsigned long)ticks_us(V.unstick_max));
-	V.unsticks = 0; V.unstick_max = 0; V.pan_low_t = 0;
+	logf_(1, "rtgfw: pans raised back above the caller: %lu (waited up to %lu us below it), %lu anchor readings left out", (unsigned long)V.unsticks, (unsigned long)ticks_us(V.unstick_max), (unsigned long)V.raised_skips);
+	V.unsticks = 0; V.unstick_max = 0; V.pan_low_t = 0; V.raised_skips = 0; V.pan_raised = 0;
 	logf_(1, "rtgfw: present to write avg %lu max %lu us",
 	      (unsigned long)(V.wait_n ? ticks_us(V.wait_sum / V.wait_n) : 0), (unsigned long)ticks_us(V.wait_max));
 	{ ULONG k; for (k = 0; k < V.pan_held && k < 8; k++) logf_(1, "rtgfw: pan back waited for a blank %lu ms after the calibration", (unsigned long)V.held_at[k]); }

@@ -1,0 +1,36 @@
+# AmiC64's keyboard scan (keyscan.py): a build-dir copy of KVICE's c64/c64cia1.c takes the place of the
+# original. A read of CIA 1's ports skips the keyboard matrix walk while no key is down (same results).
+# -DAMIC64_KEYSCAN_CHECK=ON: every read done both ways and compared (aborts on a difference).
+# Include after the source lists are complete and before anything copies them.
+option(AMIC64_KEYSCAN "CIA 1 port reads without the matrix walk when no key is down (same emulation)" ON)
+option(AMIC64_KEYSCAN_CHECK "keyscan: compare every port read with VICE's own (test builds)" OFF)
+if(AMIC64_KEYSCAN)
+	find_program(AMIC64_PYTHON3 python3 NO_CMAKE_FIND_ROOT_PATH)
+	if(NOT AMIC64_PYTHON3)
+		message(FATAL_ERROR "AMIC64_KEYSCAN needs python3 on the build host (or -DAMIC64_KEYSCAN=OFF)")
+	endif()
+	set(KEYSCAN_DIR ${CMAKE_BINARY_DIR}/keyscan)
+	set(KEYSCAN_MODE "")
+	if(AMIC64_KEYSCAN_CHECK)
+		set(KEYSCAN_MODE check)
+	endif()
+	execute_process(COMMAND ${AMIC64_PYTHON3} -I ${CMAKE_CURRENT_LIST_DIR}/keyscan.py ${VICE_SRC} ${KEYSCAN_DIR} ${KEYSCAN_MODE}
+		RESULT_VARIABLE KEYSCAN_RC OUTPUT_QUIET)
+	if(NOT KEYSCAN_RC EQUAL 0)
+		message(FATAL_ERROR "keyscan.py failed: KVICE's c64cia1.c changed? (-DAMIC64_KEYSCAN=OFF builds without)")
+	endif()
+	set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_LIST_DIR}/keyscan.py
+		${VICE_SRC}/c64/c64cia1.c)
+	set(KEYSCAN_FOUND 0)
+	foreach(list_name VICE_COMMON_SRC VICE_X64_SRC)
+		list(FIND ${list_name} ${VICE_SRC}/c64/c64cia1.c KEYSCAN_AT)
+		if(NOT KEYSCAN_AT LESS 0)
+			list(REMOVE_ITEM ${list_name} ${VICE_SRC}/c64/c64cia1.c)
+			list(APPEND ${list_name} ${KEYSCAN_DIR}/c64cia1.c)
+			set(KEYSCAN_FOUND 1)
+		endif()
+	endforeach()
+	if(NOT KEYSCAN_FOUND)
+		message(FATAL_ERROR "keyscan: c64/c64cia1.c is not in VICE_COMMON_SRC or VICE_X64_SRC")
+	endif()
+endif()
