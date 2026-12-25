@@ -103,6 +103,23 @@ int amic64_fastboot_step(void)
     return 1;
 }
 
+/* another Power ON, another drive type or a state load while armed: no hand-over then, only the traps back as
+ * the drive type wants them (24 Dec 2026: it stayed armed, and its end turned drive 8 off under a virtual
+ * drive, or wrote over the drive memory a state had just put back) */
+void amic64_fastboot_cancel(void)
+{
+    int tde = 0;
+
+    if (!fastboot_pending) {
+        return;
+    }
+    fastboot_pending = 0;
+    resources_get_int("Drive8TrueEmulation", &tde);
+    resources_set_int("TrapDevice8", !tde);
+    serial_trap_truedrive_set(8, tde ? 1 : 0);
+    log_message(LOG_DEFAULT, "AmiC64: fast first load: called off");
+}
+
 /* once a frame: an autostart that ended where the hook can't see it (Reset, other media) */
 void amic64_fastboot_poll(void)
 {

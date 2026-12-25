@@ -46,6 +46,12 @@
 #include "amiga_sys.h"
 #include "amic64_ui.h"
 #include "amic64_gb64.h"
+#include "amic64_drive.h"
+#include "c64cartsystem.h"
+
+void amic64_fastboot_cancel(void);           /* amic64_autostart.c */
+const char *amic64_disks_flush(void);        /* amic64_diskcache.c */
+extern int amic64_disks_warn;
 
 struct SysMenu amic64_menu;
 int amic64_onegame;                          /* ONEGAME: Help quits (Lupa) */
@@ -78,7 +84,19 @@ static void copy_settings(struct SysMenu *d, const struct SysMenu *s)
     d->swapports = s->swapports; d->pad = s->pad; d->pad2 = s->pad2; d->usbpads = s->usbpads; d->video = s->video;
     d->scan = s->scan; d->ahiout = s->ahiout; d->ahimode = s->ahimode; d->drivelight = s->drivelight;
     d->reu = s->reu; d->autovideo = s->autovideo; d->fasttape = s->fasttape; d->fastload = s->fastload; d->palette = s->palette; d->paddles = s->paddles;
+    d->rtgpref = s->rtgpref;
     strcpy(d->remap, s->remap);
+}
+
+/* the RTG play mode these settings ask for, if it isn't the one in use (a game's own prefs have one too:
+ * until 24 Dec 2026 it stayed for every game after it, and went into the prefs at the next Save Prefs) */
+static void rtgmode_follow(const struct SysMenu *m)
+{
+    char w[16];
+    if (m->rtgpref == Sys_RtgModePref) return;
+    if (!m->rtgpref) { Sys_RtgModeAuto(); return; }
+    sprintf(w, "$%08lX", m->rtgpref);
+    Sys_RtgModeStart(w);
 }
 
 static void defaults(struct SysMenu *m)
@@ -146,7 +164,7 @@ static int setting(struct SysMenu *m, const char *name, const char *v)
     else if (word_is(name, "scanlines")) { if ((i = Sys_ParseScan(v)) >= 0) m->scan = i; }
     else if (word_is(name, "soundout")) m->ahiout = word_is(v, "ahi");
     else if (word_is(name, "ahimode")) { int o; unsigned long id = 0; if (Sys_ParseAhiMode(v, &o, &id)) { if (o) m->ahimode = id; } }
-    else if (word_is(name, "rtgmode")) Sys_RtgModeStart(v);
+    else if (word_is(name, "rtgmode")) { Sys_RtgModeStart(v); m->rtgpref = Sys_RtgModePref; }
     else if (word_is(name, "bigmenu") || word_is(name, "menu")) { if ((i = Sys_ParseBigMenu(v)) >= 0) Sys_BigMenu = i; }   /* menu=4:3 as AGB / AMG */
     else if (word_is(name, "remap")) { strncpy(m->remap, v, sizeof m->remap - 1); m->remap[sizeof m->remap - 1] = 0; }
     else if (word_is(name, "gamesdir")) { strncpy(m->gamesdir, v, sizeof m->gamesdir - 1); m->gamesdir[sizeof m->gamesdir - 1] = 0; }
@@ -468,6 +486,7 @@ static void apply_settings(void)
     Sys_UsbPads = m->usbpads;
     Sys_VideoMode = m->video;
     Sys_RtgWanted = m->rtg;
+    rtgmode_follow(m);
     Sys_RtgScan = m->scan;
 
     if (m->sidq != applied_sidq) {
@@ -494,6 +513,7 @@ static void apply_settings(void)
         applied_chip = m->sidchip;
     }
     if (m->truedrive != applied_drive) {
+        amic64_fastboot_cancel();
         resources_set_int("Drive8TrueEmulation", m->truedrive);
         resources_set_int("TrapDevice8", !m->truedrive);
         applied_drive = m->truedrive;
@@ -560,7 +580,7 @@ static void apply_media(int start)
     m->tape_rewind = 0;
     if (strcmp(m->cart, applied[0]) && !start) {
         if (m->cart[0]) cartridge_attach_image(CARTRIDGE_CRT, m->cart);   /* resets the C64 */
-        else cartridge_detach_image(-1);
+        else cartridge_detach_image(0);      /* the game's own slot: -1 takes the RAM expansion out too */
         strcpy(applied[0], m->cart);
     }
     if (strcmp(m->diskb, applied[2]) && !start) {
@@ -575,20 +595,25 @@ static void power_on(void)
     struct SysMenu *m = &amic64_menu;
 
     amic64_fasttape_reset();
+    amic64_fastboot_cancel();                /* the last game may still be loading */
     media_launchers(m);
     disk_set_follow();                       /* before the game's name: a set goes by its first disk */
     game_prefs_apply();
     strcpy(state_game, game_name[0] ? game_name : "BASIC");
     set_model();
     apply_settings();
-    if (strcmp(m->cart, applied[0])) {
-        if (applied[0][0]) cartridge_detach_image(-1);
+    {   /* a cartridge starts itself, whatever else is in; what VICE has in the slot counts, as a state brings its
+           own. Slot 0 only: -1 would take the RAM expansion out as well. */
+        int in = cart_getid_slotmain() != CARTRIDGE_NONE, same = in && m->cart[0] && !strcmp(m->cart, applied[0]);
+        if (in && !same) cartridge_detach_image(0);
         strcpy(applied[0], m->cart);
         if (m->cart[0]) {
+            if (autostart_in_progress()) autostart_reset();
             apply_media(1);
             strcpy(applied[2], m->diskb);
-            cartridge_attach_image(CARTRIDGE_CRT, m->cart);
-            Sys_Log("power on: cartridge %s", m->cart);
+            if (same) machine_trigger_reset(MACHINE_RESET_MODE_POWER_CYCLE);
+            else cartridge_attach_image(CARTRIDGE_CRT, m->cart);
+            Sys_Log("power on: cartridge %s%s", m->cart, same ? " (still in)" : "");
             started = 1;
             return;
         }
@@ -651,18 +676,39 @@ static void state_labels(struct SysMenu *m)
     }
 }
 
-/* a loaded state may be another model or SID chip: the menu follows it */
+/* a loaded state may be another model or SID chip, drive type or RAM expansion: the menu follows it. The SID
+ * engine and what's plugged into the joystick ports are the user's here, not the state's: set again. */
 static void state_sync(void)
 {
-    int i, chip = 0, vm = c64model_get();
+    int i, chip = 0, vm = c64model_get(), v = 0, size = 0, p1 = 0, p2 = 0;
+    struct SysMenu *m = &amic64_menu;
+    if (resources_get_int("Drive8TrueEmulation", &v) == 0) {
+        if ((v != 0) != m->truedrive) Sys_Log("state: drive 8 is the %s one", v ? "true 1541" : "virtual");
+        m->truedrive = applied_drive = v != 0;
+        resources_set_int("TrapDevice8", !v);     /* not in the state: with both off there's no drive 8 */
+    }
+    if (resources_get_int("REU", &v) == 0 && resources_get_int("REUsize", &size) == 0) m->reu = applied_reu = v ? size : 0;
+    if (resources_get_int("SidEngine", &v) == 0 && v != (m->sidq == 2 ? 0 : 1)) applied_sidq = -1;
+    if (resources_get_int("JoyPort1Device", &p1) == 0 && resources_get_int("JoyPort2Device", &p2) == 0) {
+        int dev = m->paddles == 2 ? JOYPORT_ID_MOUSE_1351 : m->paddles ? JOYPORT_ID_PADDLES : JOYPORT_ID_JOYSTICK;
+        if (p1 != (!m->swapports ? dev : JOYPORT_ID_JOYSTICK) || p2 != (m->swapports ? dev : JOYPORT_ID_JOYSTICK)) applied_paddles = -1;
+    }
+    if (cart_getid_slotmain() == CARTRIDGE_NONE && applied[0][0]) {   /* a state without the cartridge */
+        applied[0][0] = 0;
+        m->cart[0] = 0;
+    }
     for (i = 0; i < SYS_MODELS; i++) {
         if (vice_models[i] == vm) amic64_menu.model = applied_model = i;
     }
     if (resources_get_int("SidModel", &chip) == 0) amic64_menu.sidchip = applied_chip = chip != 0;
+    m->running_model = applied_model;
+    apply_settings();
 }
 
-/* <state>.disk: which disk was in drive 8 (VICE's state has the drive, not which file it was) */
-static void state_disk(const char *state, int save)
+/* <state>.disk: which disk was in drive 8 (VICE's state has the drive, not which file it was). After the name a
+ * zero byte and "F" if everything the game had written was in the file when the state was saved (24 Dec 2026;
+ * older versions read as far as the zero byte). Loading: 1 if the "F" was there. */
+static int state_disk(const char *state, int save)
 {
     char p[SYS_PATH + 8], d[SYS_PATH];
     BPTR fh;
@@ -672,14 +718,15 @@ static void state_disk(const char *state, int save)
         DeleteFile((STRPTR)p);
         if (applied[1][0] && (fh = Open((STRPTR)p, MODE_NEWFILE)) != 0) {
             Write(fh, applied[1], (LONG)strlen(applied[1]));
+            if (amic64_drive_joined() && amic64_disks_flush() == NULL) Write(fh, (APTR)"\0F", 2);
             Close(fh);
         }
-        return;
+        return 0;
     }
-    if ((fh = Open((STRPTR)p, MODE_OLDFILE)) == 0) return;
+    if ((fh = Open((STRPTR)p, MODE_OLDFILE)) == 0) return 0;
     n = Read(fh, d, SYS_PATH - 1);
     Close(fh);
-    if (n <= 0) return;
+    if (n <= 0) return 0;
     d[n] = 0;
     if (strcmp(d, applied[1]) && file_exists(d)) {
         strcpy(amic64_menu.diska, d);
@@ -688,6 +735,7 @@ static void state_disk(const char *state, int save)
         strcpy(applied[1], d);
         Sys_Log("state: disk %s back in drive 8", d);
     }
+    return (LONG)strlen(d) + 2 == n && d[n - 1] == 'F';
 }
 
 /* Save/Load state from the menu (15 Dec 2026: "stay in the menu"): the menu stays on screen and
@@ -742,19 +790,30 @@ static int copy_whole(const char *from, const char *to)
 /* VICE's trap: between two instructions, the machine state is whole */
 static void state_trap(uint16_t addr, void *data)
 {
-    int r = (int)(long)data, slot = r & 0xff, load = (r & 0x100) != 0;
+    int r = (int)(long)data, slot = r & 0xff, load = (r & 0x100) != 0, disk = AMIC64_DRIVE_NOTHING;
     char path[SYS_PATH], tmp[SYS_PATH + 8], msg[48];
-    unsigned long t0 = Sys_Micros();
+    unsigned long t0 = Sys_Micros(), tj;
     (void)addr;
     state_path(slot, path);
     if (load) {
         const char *from = path;
-        state_disk(path, 0);                 /* the disk that was in the drive, back in first */
-        if (file_exists(path) && copy_whole(path, STATE_RAM)) from = STATE_RAM;
-        if (!file_exists(path)) sprintf(msg, "No state %d", slot);
-        else if ((autostart_in_progress() ? (autostart_reset(), 0) : 0) || machine_read_snapshot((char *)from, 0) < 0) sprintf(msg, "State %d refused (%d)", slot, snapshot_get_error());
-        else {
+        int there = file_exists(path), saved = 0;
+        if (there) {
+            amic64_fastboot_cancel();
+            saved = state_disk(path, 0);     /* the disk that was in the drive, back in first */
+            if (copy_whole(path, STATE_RAM)) from = STATE_RAM;
+        }
+        if (!there) sprintf(msg, "No state %d", slot);
+        else if ((autostart_in_progress() ? (autostart_reset(), 0) : 0) || machine_read_snapshot((char *)from, 0) < 0) {
+            sprintf(msg, "State %d refused (%d)", slot, snapshot_get_error());
+            amic64_drive_rejoin(1);          /* it may have got as far as the disk */
+        } else {
             sprintf(msg, "Loaded %d", slot);
+            tj = Sys_Micros();
+            disk = amic64_drive_rejoin(saved);   /* VICE leaves the 1541 without its disk file (amic64_drive.c) */
+            tj = Sys_Micros() - tj;
+            if (disk != AMIC64_DRIVE_NOTHING) Sys_Log("state: drive 8's disk (%lu ms) %s", tj / 1000, disk == AMIC64_DRIVE_SAME ? "is the file's"
+                : disk == AMIC64_DRIVE_FILE ? "was older than the file: the file's is in" : "isn't the file's: what the game saves to it isn't kept");
             vsync_set_warp_mode(0);          /* a load during the autostart: its warp ends with it */
             state_sync();
         }
@@ -780,13 +839,14 @@ static void state_trap(uint16_t addr, void *data)
     Sys_Log("state: %s (%s) in %lu ms", msg, path, (Sys_Micros() - t0) / 1000);
     if (state_menu == 1) {
         char t[96];
-        if (!strncmp(msg, "Loaded", 6)) sprintf(t, "State %d loaded. Continue plays it from there.", slot);
+        if (disk == AMIC64_DRIVE_ALONE) sprintf(t, "State %d loaded, but saves to its disk won't be kept.", slot);
+        else if (!strncmp(msg, "Loaded", 6)) sprintf(t, "State %d loaded. Continue plays it from there.", slot);
         else if (!strncmp(msg, "Saved", 5)) sprintf(t, "State saved in slot %d.", slot);
         else sprintf(t, "%s.", msg);
         say(t);
         state_menu = 2;
     } else {
-        Sys_OsdMessage(msg);
+        Sys_OsdMessage(disk == AMIC64_DRIVE_ALONE ? "Loaded: disk saves won't be kept" : msg);
     }
     amic64_host_state_done();
 }
@@ -817,7 +877,17 @@ void amic64_menu_run(void)
         return;
     }
     amic64_host_suspend();
-    { extern void amic64_disks_flush(void); amic64_disks_flush(); }   /* a disk the game wrote to: back to its file now */
+    if (!amic64_drive_writeback()) Sys_Log("disk: the 1541 is writing: its last track goes to the file later");
+    {   /* a disk the game wrote to: back to its file now */
+        const char *bad = amic64_disks_flush();
+        if (bad != NULL) {
+            char t[80];
+            snprintf(t, sizeof t, "Not saved yet: can't write %.36s. Tried again later.", bad);
+            say(t);
+        }
+        amic64_disks_warn = 0;
+    }
+again:
     amic64_hold_display = 0;
     state_menu = 0;
     for (;;) {
@@ -825,6 +895,7 @@ void amic64_menu_run(void)
         state_labels(m);
         if (!m->status[0] && m->truedrive && !amic64_drive_roms()) say("True 1541: the drive ROMs are missing from DRIVES/.");
         action = Sys_Menu(m);
+        m->rtgpref = Sys_RtgModePref;        /* picked in the menu, perhaps */
         Sys_Log("menu action %d", action);
         if (action == SYS_MENU_QUIT) {
             Sys_MenuClose();
@@ -833,13 +904,12 @@ void amic64_menu_run(void)
         }
         if (action == SYS_MENU_SAVE) {
             int keep = m->model;
-            if (m->game_prefs) say("Saved as AmiC64's prefs (the game's own settings stay too).");
             if (gb64_set >= 0 && m->model == gb64_set) m->model = gb64_user;   /* the user's model, not GameBase64's */
             copy_settings(&global, m);
             if (save_file(m, prefs_name, "prefs")) {
                 saved_paddles = m->paddles;
                 strcpy(m->prefs, prefs_name);
-                say("Prefs saved.");
+                say(m->game_prefs ? "Saved as AmiC64's prefs (the game's own settings stay too)." : "Prefs saved.");
             } else say("Prefs: could not write the file.");
             m->model = keep;
             continue;
@@ -875,6 +945,7 @@ void amic64_menu_run(void)
             sprintf(path, "PROGDIR:Games/%.60s.prefs", game_name);   /* and one under the drawer's old name */
             DeleteFile((STRPTR)path);
             copy_settings(m, &global);
+            rtgmode_follow(m);
             m->game_prefs = 0;
             say("This game's own settings are gone: AmiC64's prefs apply.");
             continue;
@@ -923,10 +994,24 @@ void amic64_menu_run(void)
     m->mouse_picked = 0;
     if (!m->game_prefs) copy_settings(&global, m);   /* menu changes are the session's settings */
     if (!amic64_host_resume()) {
-        say("The display didn't open.");
-        if (amic64_onegame) amic64_quit(20);
+        say("The game's display didn't open: try another one under Display.");
+        if (amic64_onegame) { Sys_MenuClose(); amic64_quit(20); return; }
+        goto again;                          /* no screen, no Help key: back to the menu */
     }
     Sys_MenuClose();
+}
+
+/* the game's screen didn't open (amic64_host.c): the menu comes next. A one-game start has no menu to go to. */
+void amic64_ui_no_display(void)
+{
+    if (amic64_onegame) {
+        struct EasyStruct es = { sizeof(struct EasyStruct), 0, (STRPTR)"AmiC64",
+            (STRPTR)"The game's display didn't open.\nStart AmiC64 on its own and try another one under Display.", (STRPTR)"OK" };
+        if (getenv("AMIC64_FRAMES") == NULL) EasyRequest(NULL, &es, NULL);
+        amic64_quit(20);
+        return;
+    }
+    say("The game's display didn't open: try another one under Display.");
 }
 
 /* ---- the start ---- */

@@ -32,6 +32,11 @@ KVICE's own (23 Dec 2026; upstream VICE has no event clock):
   register write (not by an alarm) waited for the next alarm. The pointer is now kept. Against VICE's own tests
   before every opcode: 358 OneLoad64 carts, 1503 frames each, all equal; without the fix 5 of them differ
   (Glider Rider, Blackwyche, Deathscape, Miner 2049'er, Out Run).
+
+AmiC64's own (25 Dec 2026):
+- joyport/joystick.c: joystick_process_latch() held every stick change back by a random 1 to 19656 cycles (~10 ms on
+  average, up to a frame), so that changes don't all come at the same point of a frame. AmiC64 reads the pad once a
+  frame, so the wait was only lag, and a C64 sees its stick at once: now the shortest wait VICE could pick, 1 cycle.
 """
 import os
 import sys
@@ -244,7 +249,14 @@ rep = patcher(rel, r)
 r = rep(r, "        rotation[dnr].filter_last_state = drive->snap_filter_state;\n",
         "        rotation[dnr].filter_last_state = drive->snap_filter_last_state;\n")
 
-for rel, s in (("core/ciacore.c", cia), ("drive/iec/via1d1541.c", v), ("drive/rotation.c", r), ("interrupt.c", q)):
+# ---- joyport/joystick.c ----
+rel = "joyport/joystick.c"
+j = load(rel)
+rep = patcher(rel, j)
+j = rep(j, "    CLOCK delay = lib_unsigned_rand(1, (unsigned int)machine_get_cycles_per_frame());\n",
+        "    CLOCK delay = 1;            /* AmiC64: at once, as on a C64 (VICE: a random part of a frame) */\n")
+
+for rel, s in (("joyport/joystick.c", j), ("core/ciacore.c", cia), ("drive/iec/via1d1541.c", v), ("drive/rotation.c", r), ("interrupt.c", q)):
     nl = "\r\n" if "\r\n" in s else "\n"
     save(rel, (HEAD % rel).replace("\n", nl) + s)
-print("upstream.py: ciacore.c, via1d1541.c, rotation.c, interrupt.c written to", out)
+print("upstream.py: joystick.c, ciacore.c, via1d1541.c, rotation.c, interrupt.c written to", out)

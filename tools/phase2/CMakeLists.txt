@@ -63,6 +63,7 @@ list(APPEND VICE_X64SC_SRC
 	${VICE_SRC}/c64/c64cpusc.c ${VICE_SRC}/c64/c64memsc.c ${VICE_SRC}/c64/c64scmodel.c ${VICE_SRC}/c64/c64sc-stubs.c
 	${CMAKE_CURRENT_SOURCE_DIR}/x64sc_stubs.c)
 include(${CMAKE_CURRENT_SOURCE_DIR}/vicdiv.cmake)   # VIC-II raster position without 64-bit divisions (after the x64sc list)
+include(${CMAKE_CURRENT_SOURCE_DIR}/hotloop.cmake)   # cheaper 6510 loop and VIC-II register paths (after vicdiv)
 
 set(RESID_SRC ${VICE_SRC}/sid/resid.cc)
 foreach(f dac envelope extfilt filter pot sid version voice wave)   # filter8580new.cc: the NEW_8580_FILTER=1 alternative
@@ -173,8 +174,14 @@ endif()
 
 # x64-app: x64 with AmiC64's own link-time change to VICE (src/amic64/amic64_autostart.c: autostart looks
 # once a raster line), for PC checks of what AmiC64 runs (tools/phase2/drive_regress.sh)
-emu(x64-app cfg vicii ${VICE_COMMON_SRC} ${VICE_X64_SRC} ${CMAKE_CURRENT_SOURCE_DIR}/../../src/amic64/amic64_autostart.c)
+emu(x64-app cfg vicii ${VICE_COMMON_SRC} ${VICE_X64_SRC} ${CMAKE_CURRENT_SOURCE_DIR}/../../src/amic64/amic64_autostart.c
+	${CMAKE_CURRENT_SOURCE_DIR}/../../src/amic64/amic64_drive.c)
 target_link_options(x64-app PRIVATE -Wl,--wrap=autostart_advance -Wl,--wrap=vsync_do_vsync)
+# x64-drvtest: x64-app with a script of its own (drive_state_test.c): disk saves before and after state loads
+emu(x64-drvtest cfg vicii ${VICE_COMMON_SRC} ${VICE_X64_SRC} ${CMAKE_CURRENT_SOURCE_DIR}/../../src/amic64/amic64_autostart.c
+	${CMAKE_CURRENT_SOURCE_DIR}/../../src/amic64/amic64_drive.c ${CMAKE_CURRENT_SOURCE_DIR}/drive_state_test.c)
+target_include_directories(x64-drvtest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../src/amic64)
+target_link_options(x64-drvtest PRIVATE -Wl,--wrap=autostart_advance -Wl,--wrap=vsync_do_vsync -Wl,--wrap=kvice_frame_canvas)
 # AMIC64_ROTX2=ON (test only): the read circuit run twice on demand (src/amic64/amic64_rotx2.c), to check that
 # its modes keep the frame hash
 option(AMIC64_ROTX2 "test: the True 1541 read circuit run twice (AMIC64_ROTX2=s|2)" OFF)

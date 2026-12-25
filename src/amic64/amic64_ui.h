@@ -28,6 +28,7 @@ void amic64_swap_quiet(void);                /* a disk or tape swap in the game:
 void amic64_swap_done(void);                 /* and after it: pacing from now, the sound fades back in */
 void amic64_host_state_done(void);           /* after a state: keys let go, pacing from now */
 extern int amic64_hold_display;              /* the menu stays up: the emulation screen stays shut */
+void amic64_ui_no_display(void);             /* the game's screen didn't open: a message, before the menu */
 int  amic64_ui_state_back(void);             /* a state saved or loaded from the menu: 1 = menu again */
 int  amic64_screenshot(char *name);          /* the last picture as PROGDIR:Screenshots/AmiC64-n.png; name gets it */
 

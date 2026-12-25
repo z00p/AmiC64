@@ -71,6 +71,7 @@ list(APPEND VICE_X64SC_SRC
 	${VICE_SRC}/c64/c64cpusc.c ${VICE_SRC}/c64/c64memsc.c ${VICE_SRC}/c64/c64scmodel.c ${VICE_SRC}/c64/c64sc-stubs.c
 	${CMAKE_CURRENT_SOURCE_DIR}/../x64sc_stubs.c)
 include(${CMAKE_CURRENT_SOURCE_DIR}/../vicdiv.cmake)   # VIC-II raster position without 64-bit divisions (after the x64sc list)
+include(${CMAKE_CURRENT_SOURCE_DIR}/../hotloop.cmake)   # cheaper 6510 loop and VIC-II register paths (after vicdiv)
 
 # KVICE gave the memory handlers (read_func_t / store_func_t in mem.h) register parameters, PARAMREG(d0/d1)
 # (paramreg.h, __asm("d0") on the Amiga gcc), and changed c64mem.c to match; upstream c64memsc.c was not
@@ -169,7 +170,35 @@ if(AMIC64_HARDFLOAT)
 else()
 	list(APPEND CPUOPT -msoft-float)
 endif()
-set(OPT -O3 -fomit-frame-pointer -fno-expensive-optimizations -freorder-blocks-algorithm=simple -w)
+# the emulation's optimisation flags: KVICE's own by default. The cold files (COLD_SRC) always keep KVICE's.
+set(AMIC64_OPT "-O3 -fno-expensive-optimizations -freorder-blocks-algorithm=simple" CACHE STRING "Optimisation flags of the hot code")
+separate_arguments(AMIC64_OPT_LIST UNIX_COMMAND "${AMIC64_OPT}")
+set(OPT ${AMIC64_OPT_LIST} -fomit-frame-pointer -w)
+# self-tuning (PGO, 24 Dec 2026; recipe: emu-dev-docs chapter 10). GEN: test builds that write each source
+# file's branch counts to that directory on the Amiga (it must hold the same tree of drawers). USE: the
+# directory here with the .gcda files, laid out as CMake lays out the objects.
+set(AMIC64_PGO_GEN "" CACHE STRING "Test builds: write a profile to this directory on the Amiga")
+set(AMIC64_PGO_USE "" CACHE STRING "Compile with the profile in this directory")
+set(GCOV_LIB)
+if(AMIC64_PGO_GEN)
+	list(APPEND OPT -fprofile-generate=${AMIC64_PGO_GEN})
+	set(GCOV_LIB /opt/amiga/lib/gcc/m68k-amigaos/6.5.0b/libm020/libgcov.a)   # not linked by itself for this multilib
+elseif(AMIC64_PGO_USE)
+	file(GLOB_RECURSE pgo_found ${AMIC64_PGO_USE}/CMakeFiles/*/maincpu*.gcda ${AMIC64_PGO_USE}/CMakeFiles/*/c64cpu*.gcda)
+	if(NOT pgo_found)   # gcc says nothing about a missing profile and builds slow code
+		message(FATAL_ERROR "AMIC64_PGO_USE: no profile in ${AMIC64_PGO_USE}")
+	endif()
+	list(APPEND OPT -fprofile-use=${AMIC64_PGO_USE} -fprofile-correction -fno-unroll-loops -fno-peel-loops)
+endif()
+# test builds: move all the code by this many bytes. Emu68's speed depends on where hot code lands, so a gain
+# of a few per cent has to hold at several shifts.
+set(AMIC64_SHIFT 0 CACHE STRING "Test builds: bytes of padding before the code")
+set(SHIFT_SRC)
+if(AMIC64_SHIFT GREATER 0)
+	file(WRITE ${CMAKE_BINARY_DIR}/shift.s "\t.text\n\t.globl _amic64_shift\n_amic64_shift:\n\t.space ${AMIC64_SHIFT}\n")
+	enable_language(ASM)
+	set(SHIFT_SRC ${CMAKE_BINARY_DIR}/shift.s)
+endif()
 if(AMIC64_FNOFCSE)
 	list(APPEND OPT -fno-function-cse)
 endif()
@@ -179,7 +208,7 @@ target_compile_options(z PRIVATE -O2 ${CPUOPT} -w)
 file(WRITE ${CMAKE_BINARY_DIR}/overlay/archdep.h "#include \"${VICE_SRC}/arch/amiga/archdep.h\"\n")
 
 function(emu target cfg vicdir)
-	add_executable(${target} ${ARGN})
+	add_executable(${target} ${SHIFT_SRC} ${ARGN})
 	set_property(TARGET ${target} PROPERTY C_STANDARD 11)
 	target_include_directories(${target} PRIVATE ${CMAKE_BINARY_DIR}/${cfg} ${CMAKE_BINARY_DIR}/overlay ${INC_COMMON} ${VICE_SRC}/${vicdir})
 	# VICE_DATADIR "PROGDIR:": the ROMs in PROGDIR:C64 and PROGDIR:DRIVES (as KVICE)
@@ -187,7 +216,7 @@ function(emu target cfg vicdir)
 		VICE_DATADIR="PROGDIR:" VICE_DOCDIR="PROGDIR:")
 	target_compile_options(${target} PRIVATE ${OPT} ${CPUOPT})
 	target_link_options(${target} PRIVATE ${CPUOPT})
-	target_link_libraries(${target} PRIVATE z m)
+	target_link_libraries(${target} PRIVATE z m ${GCOV_LIB})
 endfunction()
 
 emu(x64 cfg vicii ${VICE_COMMON_SRC} ${VICE_X64_SRC})
@@ -295,18 +324,22 @@ foreach(hot c64/cart/c64cartmem.c c64/cart/c64carthooks.c c64/cart/generic.c c64
 		c64/cart/c64-generic.c joyport/joystick.c joyport/joyport.c)
 	list(REMOVE_ITEM COLD_SRC ${VICE_SRC}/${hot})
 endforeach()
-set_property(SOURCE ${COLD_SRC} APPEND PROPERTY COMPILE_OPTIONS -Os)
+set_property(SOURCE ${COLD_SRC} APPEND PROPERTY COMPILE_OPTIONS -Os -fno-expensive-optimizations -freorder-blocks-algorithm=simple)
+if(AMIC64_PGO_GEN)   # no counts for the cold files: each .gcda takes ~0.2 s to write on the A1200
+	file(GLOB pgo_none ${ARCHHA}/*.c ${VICE_SRC}/arch/shared/*.c ${VICE_SRC}/arch/shared/*/*.c ${VICE_SRC}/joyport/*.c ${ZLIB_SRC}/*.c)
+	set_property(SOURCE ${COLD_SRC} ${pgo_none} APPEND PROPERTY COMPILE_OPTIONS -fno-profile-arcs -fno-profile-values)
+endif()
 # reSID (20 Dec 2026, tools/sidbench): its asserts off and GCC's expensive optimisations back on, for
 # reSID only. On the A1200 that is 11-24% off reSID's time (6581 at the HQ rate: 1,575 -> 1,395 us a
 # C64 frame; 8580: 2,033 -> 1,735), and the output is the same sample for sample (sidbench's hash, both
 # models, both rates). The rest of AmiC64 keeps -fno-expensive-optimizations.
 set_property(SOURCE ${APP_RESID} APPEND PROPERTY COMPILE_OPTIONS -fexpensive-optimizations)
 set_property(SOURCE ${APP_RESID} APPEND PROPERTY COMPILE_DEFINITIONS NDEBUG)
-add_executable(AmiC64 ${APP_COMMON} ${VICE_X64_SRC} ${APP_RESID}
+add_executable(AmiC64 ${SHIFT_SRC} ${APP_COMMON} ${VICE_X64_SRC} ${APP_RESID}
 	${AMIC64_SRC_DIR}/amic64/amic64_host.c ${AMIC64_SRC_DIR}/amic64/amic64_main.c
 	${AMIC64_SRC_DIR}/amic64/amic64_ui.c ${AMIC64_SRC_DIR}/amic64/amic64_status.c ${AMIC64_SRC_DIR}/amic64/amic64_diskcache.c
 	${AMIC64_SRC_DIR}/amic64/amic64_gb64.c ${AMIC64_SRC_DIR}/amic64/amic64_autostart.c
-	${AMIC64_SRC_DIR}/amic64/amic64_split.c)
+	${AMIC64_SRC_DIR}/amic64/amic64_drive.c ${AMIC64_SRC_DIR}/amic64/amic64_split.c)
 set_property(TARGET AmiC64 PROPERTY C_STANDARD 11)
 target_include_directories(AmiC64 PRIVATE ${CMAKE_BINARY_DIR}/cfg-resid ${CMAKE_BINARY_DIR}/overlay ${INC_COMMON}
 	${VICE_SRC}/vicii ${AL})
@@ -319,7 +352,7 @@ target_compile_options(AmiC64 PRIVATE ${OPT} ${CPUOPT})
 target_link_options(AmiC64 PRIVATE ${CPUOPT} -Wl,--wrap=setvbuf -Wl,--wrap=sysfile_load -Wl,--wrap=fopen -Wl,--wrap=zfile_fopen -Wl,--wrap=zfile_fclose   # amic64_main.c
 	-Wl,--wrap=autostart_advance    # amic64_autostart.c
 	-Wl,--wrap=alarm_new -Wl,--wrap=tick_now -Wl,--wrap=sound_flush)           # amic64_split.c (AMIC64_SPLIT only)
-target_link_libraries(AmiC64 PRIVATE amigalayer z m)
+target_link_libraries(AmiC64 PRIVATE amigalayer z m ${GCOV_LIB})
 option(AMIC64_DRIVESPLIT "Test builds: AMIC64_SPLIT also times the True 1541 (drivecpu_execute, rotation_rotate_disk)" OFF)
 option(AMIC64_ROTX2 "Test builds: the True 1541 read circuit run twice on demand, AMIC64_ROTX2=s|2 (amic64_rotx2.c)" OFF)
 if(AMIC64_ROTX2 AND AMIC64_DRIVESPLIT)

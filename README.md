@@ -61,6 +61,11 @@ Screenshots from VICE's x64, the core AmiC64 runs. Games are their makers' own; 
   directory; KVICE itself stays unchanged.
 - `tools/phase2/upstream.py`: six fixes from VICE after 3.10 (CIA timers and TOD, the 1541's VIA1)
   and one for KVICE (interrupts noticed late), applied the same way (`AMIC64_UPSTREAM`, on by default).
+  It also takes out VICE's random joystick delay.
+- `tools/phase2/hotloop.py`: a cheaper 6510 loop and VIC-II register paths, applied the same way
+  (`AMIC64_HOTLOOP`, off by default, on in releases).
+- `tools/phase2/amiga/profile.txz`: branch counts from real runs, which GCC uses to lay out the
+  emulation's code (`AMIC64_PGO_USE`, on in releases).
 - `tools/menu`: the icon and logo makers.
 
 ## Building
@@ -72,12 +77,20 @@ You need:
 - the zlib sources (1.3 or later).
 
 ```sh
+mkdir /tmp/amic64-profile
+tar xJf tools/phase2/amiga/profile.txz -C /tmp/amic64-profile
 cmake -S tools/phase2/amiga -B build-amiga \
       -DCMAKE_TOOLCHAIN_FILE=$PWD/tools/phase2/amiga/m68k-amigaos.cmake \
-      -DKVICE=/path/to/KVICE -DZLIB_SRC=/path/to/zlib
+      -DKVICE=/src/vice -DZLIB_SRC=/src/zlib \
+      -DAMIC64_OPT=-O2 -DAMIC64_HOTLOOP=xcrs -DAMIC64_PGO_USE=/tmp/amic64-profile
 cmake --build build-amiga --target AmiC64 -j8
 m68k-amigaos-strip -o AmiC64 build-amiga/AmiC64
 ```
+
+GCC finds each file's counts by its path, so for the same speed as the releases put (or link) this
+repository at `/src/amic64`, KVICE at `/src/vice` and zlib at `/src/zlib`, and run the commands from
+`/src/amic64`. Elsewhere it still builds and works, but slower. Without the last line of options you
+get the plain build.
 
 ## Credits
 

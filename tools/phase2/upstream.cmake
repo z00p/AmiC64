@@ -1,5 +1,5 @@
 # Fixes from VICE trunk after 3.10 (upstream.py): patched copies of KVICE's core/ciacore.c, drive/iec/via1d1541.c,
-# drive/rotation.c and interrupt.c (KVICE's lost event clock) in the build dir. fastcia.py and fast1541.py take the CIA and rotation copies as their base
+# drive/rotation.c, interrupt.c (KVICE's lost event clock) and joyport/joystick.c (no random stick delay) in the build dir. fastcia.py and fast1541.py take the CIA and rotation copies as their base
 # (AMIC64_UP_ARGS = --up <dir>); with either of them off, the copy itself takes the original's place here.
 # KVICE stays as it is. Include before fast1541.cmake and fastcia.cmake, after the source lists are complete.
 option(AMIC64_UPSTREAM "fixes from VICE trunk after 3.10: CIA, 1541 VIA1 port B, rotation snapshot (upstream.py); on since 1.2 (17 Dec 2026)" ON)
@@ -17,10 +17,10 @@ if(AMIC64_UPSTREAM)
 	endif()
 	set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_LIST_DIR}/upstream.py
 		${VICE_SRC}/core/ciacore.c ${VICE_SRC}/drive/iec/via1d1541.c ${VICE_SRC}/drive/rotation.c
-		${VICE_SRC}/interrupt.c)
+		${VICE_SRC}/interrupt.c ${VICE_SRC}/joyport/joystick.c)
 	set(AMIC64_UP_ARGS --up ${UPSTREAM_DIR})
 	# fastcia / fast1541 not yet declared on a first configure: their default is ON
-	set(UPSTREAM_FILES drive/iec/via1d1541.c interrupt.c)
+	set(UPSTREAM_FILES drive/iec/via1d1541.c interrupt.c joyport/joystick.c)
 	if(DEFINED AMIC64_FASTCIA AND NOT AMIC64_FASTCIA)
 		list(APPEND UPSTREAM_FILES core/ciacore.c)
 	endif()

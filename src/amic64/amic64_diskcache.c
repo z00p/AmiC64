@@ -10,6 +10,10 @@
  * closes the image (eject, another disk, quit) and when the menu opens, and only if it changed (CRC).
  * A copy is used again while the real file's size and date stay as they were.
  *
+ * If the real file can't be written (the NAS gone, the disk full), the copy is kept and tried again at the
+ * next of those moments, and the user is told. At quit a requester offers another try; if that's no good
+ * either, the copy stays in T: under a name the next start won't write over (24 Dec 2026).
+ *
  * Link-time wraps: -Wl,--wrap=zfile_fopen -Wl,--wrap=zfile_fclose (fsimage.c opens images with these).
  * AMIC64_NODISKCACHE (an AmigaDOS variable) turns it off. */
 
@@ -19,13 +23,14 @@
 #include <ctype.h>
 #include <sys/stat.h>
 #include <proto/dos.h>
+#include <proto/intuition.h>
 #include "zlib.h"
 
 #include "amiga_sys.h"
 
 FILE *__real_zfile_fopen(const char *name, const char *mode);
 int __real_zfile_fclose(FILE *stream);
-void amic64_disks_flush(void);
+const char *amic64_disks_flush(void);
 
 #define DC_MAX 8
 #define DC_PATH 512
@@ -39,10 +44,12 @@ struct dcache {
     FILE *open;              /* VICE's handle on the copy, NULL when closed */
     int writing;             /* opened read/write */
     int ro;                  /* the real file can't be written: the copy is never written back */
+    int unsaved;             /* the last write back failed: the copy is the only one with the game's changes */
 };
 
 static struct dcache dc[DC_MAX];
 static int dc_init, dc_off;
+int amic64_disks_warn;       /* a write back failed and nobody has been told yet (the host shows it) */
 
 static int disk_ext(const char *name)
 {
@@ -112,29 +119,88 @@ static unsigned long file_crc(const char *name)
     return c;
 }
 
-/* the copy over the real file, if it changed: written beside it first, then renamed over it */
-static void write_back(struct dcache *d)
+/* the copy over the real file, if it changed: written beside it first, then renamed over it. 0: it couldn't be */
+static int write_back_try(struct dcache *d)
 {
     char tmp[DC_PATH + 16];
     unsigned long c, t0;
-    if (d->ro || !d->real[0]) return;
+    if (d->ro || !d->real[0]) return 1;
     if (d->open) fflush(d->open);
     c = file_crc(d->copy);
-    if (c == d->crc) return;
+    if (c == d->crc) return 1;
     t0 = Sys_Micros();
     sprintf(tmp, "%.*s.amic64", DC_PATH - 1, d->real);
     if (!copy_file(d->copy, tmp, NULL)) {
         Sys_Log("disk: can't write %s back (%ld)", d->real, (long)IoErr());
-        return;
+        return 0;
     }
-    DeleteFile((STRPTR)d->real);
+    if (!DeleteFile((STRPTR)d->real) && IoErr() != ERROR_OBJECT_NOT_FOUND) {
+        Sys_Log("disk: can't replace %s (%ld)", d->real, (long)IoErr());
+        DeleteFile((STRPTR)tmp);             /* the old one is still there, and the copy in T: */
+        return 0;
+    }
     if (!Rename((STRPTR)tmp, (STRPTR)d->real)) {
         Sys_Log("disk: can't write %s back: the new copy is %s", d->real, tmp);
-        return;
+        return 0;
     }
     d->crc = c;
     real_stat(d->real, &d->size, &d->mtime, NULL);
     Sys_Log("disk: written back to %s in %lu ms", d->real, (Sys_Micros() - t0) / 1000);
+    return 1;
+}
+
+static int write_back(struct dcache *d)
+{
+    int ok = write_back_try(d);
+    if (!ok && !d->unsaved) amic64_disks_warn = 1;
+    d->unsaved = !ok;
+    return ok;
+}
+
+/* the copy, with changes that can't go back to the real file, under a name of its own that stays in T: */
+static void keep_copy(struct dcache *d, char *kept, int len)
+{
+    const char *base = (const char *)FilePart((STRPTR)d->real);
+    int n;
+    for (n = 1; n < 100; n++) {
+        BPTR l;
+        snprintf(kept, (size_t)len, "T:Unsaved %d %.70s", n, base);
+        if ((l = Lock((STRPTR)kept, SHARED_LOCK)) != 0) { UnLock(l); continue; }
+        if (Rename((STRPTR)d->copy, (STRPTR)kept)) {
+            Sys_Log("disk: %s couldn't be saved: the changed disk is %s", d->real, kept);
+            return;
+        }
+        break;
+    }
+    snprintf(kept, (size_t)len, "%s", d->copy);
+    Sys_Log("disk: %s couldn't be saved: the changed disk is %s", d->real, kept);
+}
+
+/* quitting: the last chance for this copy */
+static void last_write_back(struct dcache *d)
+{
+    char kept[108];
+    while (!write_back(d)) {
+        extern void amic64_host_shut(void);
+        struct EasyStruct es = { sizeof(struct EasyStruct), 0, (STRPTR)"AmiC64",
+            (STRPTR)"The game saved to its disk, but AmiC64 can't write\n%s.\n\nIs its drive or network there, with room on it?",
+            (STRPTR)"Try again|Give up" };
+        if (getenv("AMIC64_FRAMES") == NULL) {   /* a test run: nobody there to answer */
+            amic64_host_shut();                  /* our screen may still be in front */
+            if (EasyRequest(NULL, &es, NULL, (APTR)d->real) == 1) continue;
+        }
+        keep_copy(d, kept, (int)sizeof kept);
+        if (getenv("AMIC64_FRAMES") == NULL) {
+            struct EasyStruct ek = { sizeof(struct EasyStruct), 0, (STRPTR)"AmiC64",
+                (STRPTR)"The disk with the game's save is still in memory:\n%s\n\nCopy it somewhere safe before you switch off or reset.",
+                (STRPTR)"OK" };
+            EasyRequest(NULL, &ek, NULL, (APTR)kept);
+        }
+        d->real[0] = 0;
+        return;
+    }
+    DeleteFile((STRPTR)d->copy);
+    d->real[0] = 0;
 }
 
 static void dc_exit(void)
@@ -143,16 +209,21 @@ static void dc_exit(void)
     dc_init = 2;
     for (i = 0; i < DC_MAX; i++) {
         if (!dc[i].real[0]) continue;
-        write_back(&dc[i]);
-        if (!dc[i].open) { DeleteFile((STRPTR)dc[i].copy); dc[i].real[0] = 0; }
-        /* still open: VICE closes it after this (machine_shutdown), and the close wrap ends it */
+        if (dc[i].open) write_back(&dc[i]);   /* VICE closes it after this, and the close wrap ends it */
+        else last_write_back(&dc[i]);
     }
 }
 
-void amic64_disks_flush(void)
+/* every disk a game wrote to: back to its file now. The name of the first that couldn't be, NULL if all's well */
+const char *amic64_disks_flush(void)
 {
+    const char *bad = NULL;
     int i;
-    for (i = 0; i < DC_MAX; i++) if (dc[i].real[0] && dc[i].open && dc[i].writing) write_back(&dc[i]);
+    for (i = 0; i < DC_MAX; i++) {
+        if (!dc[i].real[0] || !((dc[i].open && dc[i].writing) || dc[i].unsaved)) continue;
+        if (!write_back(&dc[i]) && bad == NULL) bad = (const char *)FilePart((STRPTR)dc[i].real);
+    }
+    return bad;
 }
 
 FILE *__wrap_zfile_fopen(const char *name, const char *mode)
@@ -179,14 +250,17 @@ FILE *__wrap_zfile_fopen(const char *name, const char *mode)
     }
     if (d != NULL && d->open) return __real_zfile_fopen(name, mode);   /* open twice: the real file */
     if (d != NULL && (d->size != size || d->mtime != mtime)) {         /* changed by something else */
-        DeleteFile((STRPTR)d->copy);
+        char kept[108];
+        if (d->unsaved) keep_copy(d, kept, (int)sizeof kept);
+        else DeleteFile((STRPTR)d->copy);
         d->real[0] = 0;
+        d->unsaved = 0;
         d = NULL;
     }
     if (d == NULL) {
         for (i = 0; i < DC_MAX && slot < 0; i++) if (!dc[i].real[0]) slot = i;
         for (i = 0; i < DC_MAX && slot < 0; i++) {   /* full: the first one that's closed (written back) */
-            if (!dc[i].open) { write_back(&dc[i]); DeleteFile((STRPTR)dc[i].copy); dc[i].real[0] = 0; slot = i; }
+            if (!dc[i].open && write_back(&dc[i])) { DeleteFile((STRPTR)dc[i].copy); dc[i].real[0] = 0; slot = i; }
         }
         if (slot < 0) return __real_zfile_fopen(name, mode);
         d = &dc[slot];
@@ -200,6 +274,7 @@ FILE *__wrap_zfile_fopen(const char *name, const char *mode)
         d->size = size;
         d->mtime = mtime;
         d->ro = ro;
+        d->unsaved = 0;
         Sys_Log("disk: %s worked on in %s (%ld bytes, %lu ms)", name, d->copy, size, (Sys_Micros() - t0) / 1000);
     }
     f = __real_zfile_fopen(d->copy, mode);
@@ -215,9 +290,9 @@ int __wrap_zfile_fclose(FILE *stream)
     for (i = 0; i < DC_MAX; i++) {
         if (dc[i].real[0] && dc[i].open == stream) {
             dc[i].open = NULL;
-            if (dc[i].writing) write_back(&dc[i]);
+            if (dc_init == 2) last_write_back(&dc[i]);   /* after dc_exit */
+            else if (dc[i].writing) write_back(&dc[i]);
             dc[i].writing = 0;
-            if (dc_init == 2) { DeleteFile((STRPTR)dc[i].copy); dc[i].real[0] = 0; }   /* after dc_exit */
             break;
         }
     }

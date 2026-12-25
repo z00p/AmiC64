@@ -128,6 +128,7 @@ struct SysMenu {
 	int drivelight;          /* AmiC64: the drive 8 / tape light in the picture's corner (on by default) */
 	int palette;             /* AmiC64: 0 VICE's own, 1 Colodore, 2 Pepto (17 Dec 2026, 1.2) */
 	int paddles;             /* AmiC64: the mouse in the C64's port 1: 0 none, 1 paddles (1.2), 2 a 1351 mouse (1.2.1) */
+	unsigned long rtgpref;   /* AmiC64: rtgmode= of these settings (Sys_RtgModePref when they're in use) */
 	int mouse_picked;        /* AmiC64: Controls > Mouse was used in this visit to the menu (the host clears it) */
 	int autovideo;           /* AmiC64: PAL or NTSC as GameBase64 has the game (PROGDIR:GameBase64.db), on by default */
 	char gb64file[SYS_PATH]; /* AmiC64: the GameBase64 .mdb picked by Import GameBase64 */

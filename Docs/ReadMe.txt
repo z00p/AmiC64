@@ -1,5 +1,5 @@
-AmiC64 for Amiga 1.2.1 beta (24.12.2026)
-======================================
+AmiC64 for Amiga 1.2.2 (25.12.2026)
+===================================
 Commodore 64 emulator for AGA and RTG Amigas, built on VICE 3.10.
 VICE (c) the VICE team; Amiga version by z00p. GPL-2.0 (see COPYING).
 It needs a PiStorm with Emu68, or WinUAE with its JIT: a real 68060 is
@@ -188,7 +188,10 @@ RAM expansion
 Save states
   Four slots a game, from the keys above or Project > Save state and Load
   state. They go in the States drawer. A state keeps the whole C64 with its
-  disk or tape, mid-load included.
+  disk or tape, mid-load included. What a game saves to its disk after you
+  load a state goes to the disk file as usual. A state from 1.2.1 or earlier
+  may hold a different copy of the disk from the one in the file: AmiC64 then
+  tells you that saves to its disk won't be kept.
 
 Joystick and pads
   The pad in Amiga port 2 is the C64's port 2, where most games want it.
@@ -239,10 +242,16 @@ Known issues
                 A1200, with the odd stutter. The hardest copy protection
                 (V-MAX, for one) still runs a little slow while it loads.
                 Games run at full speed once loaded.
-  Freeze        Very rarely the picture and sound stop for about two seconds,
+  Freeze        Very rarely the picture and sound stop for a few seconds,
                 then carry on. We don't know why yet. If it happens to you,
                 quit AmiC64 and send us AmiC64.log from its drawer: it now
                 notes what was going on.
+  RTG           Now and then the picture may tear. Press Help, then
+                Continue: AmiC64 measures the screen again.
+  Settings      If the game you're playing has its own saved settings (the
+                menu says "+game"), a setting you change for the next game
+                goes back at Power ON. Press Help once the next game is
+                running, change it there and press Power ON again.
   Disks         .nib disk images aren't supported (VICE can't read them);
                 convert them to .g64 first.
   Network       Starting AmiC64 straight from a network share (SMB) once
@@ -261,6 +270,19 @@ Licence
   GPL-2.0, as VICE (see COPYING). The source is on GitHub (z00p/AmiC64).
 
 History
+  1.2.2 (25.12.2026)  The first full release. Quicker: about 20% less work
+                         a frame on average, over five games timed on a
+                         PiStorm A1200 (RTG). The joystick answers sooner, by
+                         10 ms or more on average. Fixed: with True 1541,
+                         what a game saved to disk after you loaded a state
+                         was lost. A disk that can't be written to is now
+                         reported, and you can try again. Ejecting a
+                         cartridge took the RAM expansion out too. With a
+                         cartridge and a disk in, a second Power ON started
+                         the disk. The picture stood still during
+                         fast-forward. Loading a state now sets the menu's
+                         drive type and RAM expansion as well. If the screen
+                         can't open, you should now get the menu back.
   1.2.1 beta (24.12.2026)  Quicker True 1541, .g64 disks above all: Bounder
                          now loads at full speed most of the time. 1351 mouse
                          for GEOS and paint programs (Controls > Mouse).

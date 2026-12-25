@@ -2,7 +2,7 @@ Short:        C64 emulator (VICE) for PiStorm/Emu68
 Author:       the VICE team, krabobmkd (KVICE), z00p
 Uploader:     z00p
 Type:         misc/emu
-Version:      1.2.1 beta
+Version:      1.2.2
 Architecture: m68k-amigaos >= 3.1.0
 Requires:     PiStorm with Emu68 (a 68060 is too slow), AGA or RTG, C64 ROMs
 Distribution: Aminet
@@ -10,7 +10,7 @@ Distribution: Aminet
 AmiC64 is a Commodore 64 emulator for AGA and RTG Amigas. It is VICE
 3.10's x64, by way of krabobmkd's KVICE, with an Amiga front end: a
 menu, AGA and RTG screens, Paula or AHI sound and joystick pads. This is
-its fourth beta.
+its first full release.
 
 Highlights
 ----------
@@ -21,6 +21,18 @@ Highlights
 - Easy to use: a proper menu, settings per game, save states, CD32 and
   USB pads, and fast tape and disk loading so you're not left waiting.
 - Full speed on a PiStorm A1200, on AGA or RTG.
+
+New in 1.2.2
+------------
+- Quicker: about 20% less work a frame on average, over five games timed
+  on a PiStorm A1200 (RTG).
+- The joystick answers sooner, by 10 ms or more on average.
+- Fixed: with the True 1541, what a game saved to disk after you loaded
+  a save state was lost.
+- A disk that can't be written to is now reported, and you can try again.
+- Fixed: ejecting a cartridge took the RAM expansion out too, and with a
+  cartridge and a disk in, a second Power ON started the disk.
+- The picture keeps moving during fast-forward.
 
 New in 1.2.1 beta
 -----------------
@@ -83,8 +95,11 @@ Known issues
 ------------
 - True 1541: most disks load at or close to full speed on a PiStorm
   A1200, but the hardest copy protection (V-MAX) is still a bit slow.
-- Very rarely the picture and sound stop for about two seconds, then
+- Very rarely the picture and sound stop for a few seconds, then
   carry on. AmiC64.log now notes what was going on: please send it.
+- RTG: now and then the picture may tear. Press Help, then Continue.
+- If the game you're playing has its own saved settings, a setting you
+  change in the menu for the next game goes back at Power ON.
 - No .nib disk images: convert them to .g64.
 - Starting straight from an SMB network share reset an A1200 once.
 

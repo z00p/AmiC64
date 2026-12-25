@@ -29,7 +29,7 @@
 #include <stdarg.h>
 
 unsigned long __stack = 256 * 1024;   /* libnix: enlarge the stack at start */
-static const char ver[] __attribute__((used)) = "AmiC64 1.2.1 beta (VICE 3.10; Amiga layer from Arnold 2.2), GPL-2.0";
+static const char ver[] __attribute__((used)) = "AmiC64 1.2.2 (VICE 3.10; Amiga layer from Arnold 2.2), GPL-2.0";
 
 /* ---- diagnostic log ----
  * Buffered (15 Dec 2026): with the drawer on the NAS every flushed line was a network write of
@@ -922,7 +922,7 @@ static int rtg_open_display(int cw, int ch, int hires)
 	if (!line_dirty) { rtg_close(); strcpy(Sys_RtgStatus, "RTG screen: out of memory, AGA used."); Sys_RtgDead = 1; return 0; }
 	memset(line_dirty, 1, CH);            /* the first present writes every line */
 	scr = rtg_o.out_screen;
-	win = rtg_o.out_window;
+	win = rtg_o.out_window; mouse_btn = 0;
 	/* as the AGA window: take wheel events ourselves (Intuition would make cursor keys of them) */
 	ModifyIDCMP(win, IDCMP_RAWKEY | IDCMP_MOUSEBUTTONS | IDCMP_EXTENDEDMOUSE | IDCMP_INACTIVEWINDOW);
 	Sys_RtgActive = 1;
@@ -1350,6 +1350,7 @@ int Sys_OpenDisplay(int cw, int ch, int hires)
 		WA_IDCMP, IDCMP_RAWKEY | IDCMP_MOUSEBUTTONS | IDCMP_EXTENDEDMOUSE | IDCMP_INACTIVEWINDOW,
 		TAG_DONE);
 	if (!win) { Sys_Log("display: OpenWindow failed"); Sys_CloseDisplay(); return 0; }
+	mouse_btn = 0;   /* a button let go while the menu was up isn't heard here */
 	blankptr = AllocVec(16, MEMF_CHIP | MEMF_CLEAR);
 	if (blankptr) SetPointer(win, blankptr, 1, 1, 0, 0);
 
@@ -1398,7 +1399,7 @@ static void collect_disp(void)
 #define OSD_H 16
 static char osd_text[40];
 static unsigned long osd_start; static int osd_hold;   /* 1.5: Sys_OsdHold (fast-forward ">>") shows until released */
-static int osd_w, osd_h;
+static int osd_w, osd_h, osd_old_h;
 static unsigned char osd_mask[OSD_H][OSD_W];
 static unsigned char *osd_copy;
 static long osd_copy_len;
@@ -1414,6 +1415,8 @@ void Sys_OsdMessage(const char *text)
 	struct BitMap *bm;
 	struct RastPort rp;
 	int x, y, n = strlen(text);
+	if (osd_text[0] && osd_h > osd_old_h) osd_old_h = osd_h;   /* the last one's rows, if this one is lower */
+	osd_hold = 0;   /* Sys_OsdHold sets it after this: a message over a held ">>" ends by itself */
 	if (n > (int)sizeof osd_text - 1) n = sizeof osd_text - 1;
 	memcpy(osd_text, text, n); osd_text[n] = 0;
 	memset(osd_mask, 0, sizeof osd_mask);
@@ -1548,7 +1551,8 @@ static const unsigned char *osd_compose(const unsigned char *chunky, int pitch)
 	if (osd_text[0]) {
 		x0 = (Sys_RtgActive ? (int)rtg_o.vis_x : XOFF) + 8;
 		y0 = (Sys_RtgActive ? (int)rtg_o.vis_y : YOFF) + 6;
-		for (y = y0 - 2; y < y0 + osd_h + 2; y++) Sys_MarkLineDirty(y);
+		for (y = y0 - 2; y < y0 + (osd_old_h > osd_h ? osd_old_h : osd_h) + 2; y++) Sys_MarkLineDirty(y);
+		osd_old_h = 0;
 		if (!osd_hold && Sys_Micros() - osd_start >= 2000000UL) osd_text[0] = 0;   /* ended: the rows from the clean frame */
 	}
 	if (!osd_text[0] && !lit) { osd_copy_ok = 0; return chunky; }   /* the copy goes stale from here */

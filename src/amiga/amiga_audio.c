@@ -684,6 +684,16 @@ static void Ahi_Queue(const unsigned short *s16, int samples)
 	slot = ahi_wr;
 	Enable();
 	d = ahi_buf + slot * ahi_n * 2;
+	if (Sys_AudioMono) {                          /* one side worked out, written to both (24 Dec 2026), as paula_mono14 */
+		ULONG *q = (ULONG *)d;
+		for (i = 0; i < samples; i++) {
+			ULONG v = (UWORD)audio_tone(&tone_hdmi, Sys_AudioTone, 0, audio_dc16(0, (long)s16[2 * i]));
+			*q++ = v << 16 | v;
+		}
+		Audio_DcX[1] = Audio_DcX[0]; Audio_DcY[1] = Audio_DcY[0];
+		tone_hdmi.x1[1] = tone_hdmi.x1[0]; tone_hdmi.x2[1] = tone_hdmi.x2[0];
+		tone_hdmi.y1[1] = tone_hdmi.y1[0]; tone_hdmi.y2[1] = tone_hdmi.y2[0];
+	} else
 	for (i = 0; i < samples; i++) {
 		d[2 * i] = (WORD)audio_tone(&tone_hdmi, Sys_AudioTone, 0, audio_dc16(0, (long)s16[2 * i]));
 		d[2 * i + 1] = (WORD)audio_tone(&tone_hdmi, Sys_AudioTone, 1, audio_dc16(1, (long)s16[2 * i + 1]));

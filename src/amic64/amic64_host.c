@@ -47,6 +47,7 @@
 #include "keymaplogic.h"
 
 void amic64_trace(const char *what);
+extern int amic64_disks_warn;                /* amic64_diskcache.c: a disk couldn't be written back */
 
 #define AUD_SAMPLES   444          /* samples per PAL C64 frame handed to Paula (Arnold's block; the most) */
 #define AUD_PERIOD    160          /* PAL Paula period: 444 samples last one 50 Hz VBlank */
@@ -578,6 +579,8 @@ static void remap_build(const char *str)
     }
 }
 
+static unsigned state_keys;                  /* F1-F6 pressed with Amiga: not the C64's */
+
 static void amic64_key(int raw, int down, int qual)
 {
     unsigned short m;
@@ -585,16 +588,19 @@ static void amic64_key(int raw, int down, int qual)
     if (raw == 0x66 || raw == 0x67) {
         amiga_held[raw - 0x66] = down;
     }
-    if (raw >= 0x50 && raw <= 0x53 && (amiga_held[0] || amiga_held[1])) {   /* save state keys: never the C64's */
-        if (down) {
-            state_req = (raw - 0x50 + 1) | (amiga_held[0] ? 0 : 0x100);
-        }
+    /* these swallow the press only: a key let go while Amiga is held may have gone down without it */
+    if (down && raw >= 0x50 && raw <= 0x53 && (amiga_held[0] || amiga_held[1])) {   /* save state keys: never the C64's */
+        state_req = (raw - 0x50 + 1) | (amiga_held[0] ? 0 : 0x100);
+        state_keys |= 1u << (raw - 0x50);
         return;
     }
-    if ((raw == 0x54 || raw == 0x55) && (amiga_held[0] || amiga_held[1])) {   /* disk swap keys: never the C64's */
-        if (down) {
-            disk_req = raw == 0x54 ? -1 : 1;
-        }
+    if (down && (raw == 0x54 || raw == 0x55) && (amiga_held[0] || amiga_held[1])) {   /* disk swap keys: never the C64's */
+        disk_req = raw == 0x54 ? -1 : 1;
+        state_keys |= 1u << (raw - 0x50);
+        return;
+    }
+    if (!down && raw >= 0x50 && raw <= 0x55 && (state_keys & (1u << (raw - 0x50)))) {   /* and that press's release */
+        state_keys &= ~(1u << (raw - 0x50));
         return;
     }
     if (raw == 0x58) {                       /* F9: fast-forward while held; Shift + F9 starts / stops a recording */
@@ -658,7 +664,6 @@ static long frame_no = 0;
 static void presync_body(void)
 {
     int code, down, qual;
-    unsigned joy;
     static int traced;
 
     if (!traced) { traced = 1; amic64_trace("first presync"); }
@@ -666,6 +671,11 @@ static void presync_body(void)
 
     if (!disp_open) {                        /* Sys_Poll says "quit" while no screen is open */
         if (amic64_hold_display && amic64_ui_state_back()) {   /* a state from the menu: done */
+            amic64_menu_run();
+            amic64_host_keys_reset();
+        } else if (disp_failed && !amic64_hold_display) {      /* it didn't open: the menu says so, and can quit */
+            Sys_Log("display: no screen, so the menu");
+            amic64_ui_no_display();
             amic64_menu_run();
             amic64_host_keys_reset();
         }
@@ -676,6 +686,10 @@ static void presync_body(void)
     }
     if (strcmp(remap_built, amic64_menu.remap)) {   /* the key map changed (menu, game prefs) */
         remap_build(amic64_menu.remap);
+    }
+    if (amic64_disks_warn) {
+        amic64_disks_warn = 0;
+        Sys_OsdMessage("Disk not saved: can't write it");
     }
     while (Sys_GetKey(&code, &down, &qual)) {
         amic64_key(code, down, qual);
@@ -699,8 +713,6 @@ static void presync_body(void)
         amic64_state_request(state_req & 0xff, (state_req & 0x100) != 0);
         state_req = 0;
     }
-    /* Pad 1 (Amiga port 2, plus the keyboard as joystick) in the C64's port 2, or port 1 when swapped;
-       Pad 2 (Amiga port 1) in the other. The bits are VICE's (up 1, down 2, left 4, right 8, fire 16). */
     {                                        /* Mouse as paddles (1.2): VICE's paddles read the moves */
         int dx, dy;
         unsigned b;
@@ -720,6 +732,19 @@ static void presync_body(void)
             }
             b_prev = b;
         }
+    }
+}
+
+/* Pad 1 (Amiga port 2, plus the keyboard as joystick) in the C64's port 2, or port 1 when swapped;
+   Pad 2 (Amiga port 1) in the other. The bits are VICE's (up 1, down 2, left 4, right 8, fire 16).
+   Read after the frame's wait (1.2.2), so the frame about to run sees the stick as it is now; read
+   before it, in presync, it was as old as the wait (~8 ms in Bounder). */
+static void amic64_read_sticks(void)
+{
+    unsigned joy;
+
+    if (!disp_open) {
+        return;
     }
     joy = (Sys_ReadJoystick() | key_joy) & 0x1f;
     {
@@ -982,6 +1007,11 @@ void vsyncarch_postsync(void)
         if (disp_open && amic64_canvas != NULL && amic64_canvas->draw_buffer != NULL && (frame_no % 25) == 0) {
             draw_buffer_t *db = amic64_canvas->draw_buffer;
 
+            int y;
+
+            for (y = 0; y < disp_h; y++) {   /* and VICE marks none in warp: without this the picture stood still */
+                Sys_MarkLineDirty(y);
+            }
             Sys_OsdResync();                 /* 24 frames went by unshown: VICE's changed lines are not all known */
 
             Sys_ShowFrame(db->draw_buffer + (size_t)org_y * db->draw_buffer_pitch + org_x, (int)db->draw_buffer_pitch);
@@ -991,6 +1021,7 @@ void vsyncarch_postsync(void)
             Sys_Log("test: %ld frames, quitting (in warp)", frame_no);
             archdep_vice_exit(0);
         }
+        amic64_read_sticks();
         return;
     }
     if (rec_secs > 0 && !rec_used && audio_open) {   /* AMIC64_REC=n: n seconds from the first paced frame */
@@ -1088,6 +1119,7 @@ void vsyncarch_postsync(void)
     behind = Sys_WaitFrame();
     busy_t0 = Sys_Micros();
     Sys_StallStage(1);
+    amic64_read_sticks();                    /* for the frame about to run */
     if (frame_no == test_stall) {            /* AMIC64_STALLTEST=n: a 1 s stall in that frame, for the log */
         while (Sys_Micros() - busy_t0 < 1000000) { }
     }
@@ -1114,6 +1146,17 @@ static void release_display(void)            /* RTG: closed once the menu screen
         Sys_CloseDisplay();
         disp_open = 0;
     }
+}
+
+void amic64_host_shut(void)                  /* for a requester at quit: nothing of ours in front of it */
+{
+    if (audio_open) {
+        Sys_AudioClose();
+        audio_open = 0;
+    }
+    Sys_MenuOpenedHook = NULL;
+    release_display();
+    Sys_MenuClose();
 }
 
 void amic64_host_suspend(void)
