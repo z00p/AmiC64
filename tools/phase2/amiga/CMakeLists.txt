@@ -91,6 +91,7 @@ set(RESID_SRC ${VICE_SRC}/sid/resid.cc)
 foreach(f dac envelope extfilt filter8580new pot sid version voice wave)   # filter.cc: the NEW_8580_FILTER=0 alternative
 	list(APPEND RESID_SRC ${VICE_SRC}/resid/${f}.cc)
 endforeach()
+include(${CMAKE_CURRENT_SOURCE_DIR}/../sidbox.cmake)   # SIDBOX_DIR: reSID that can average its voices
 
 file(GLOB ZLIB_C ${ZLIB_SRC}/*.c)
 add_library(z STATIC ${ZLIB_C})
@@ -252,6 +253,7 @@ if(RESID68K)
 	# reSID at 2x the output rate, filtered down (../resid2x_engine.c, AMIC64_SID2X): the HQ option
 	set(RESID2X_SRC ${RESID_SRC})
 	list(REMOVE_ITEM RESID2X_SRC ${VICE_SRC}/sid/resid.cc)
+	amic64_sidbox(RESID2X_SRC)
 	list(APPEND RESID2X_SRC ${CMAKE_CURRENT_SOURCE_DIR}/../resid2x_inner.cc ${CMAKE_CURRENT_SOURCE_DIR}/../resid2x_engine.c)
 	emu(x64-resid2x-rec cfg-resid vicii ${VICE_COMMON_REC} ${CMAKE_BINARY_DIR}/rec/sound.c ${VICE_X64_SRC} ${RESID2X_SRC})
 endif()
@@ -305,6 +307,7 @@ list(REMOVE_ITEM APP_COMMON ${VICE_SRC}/crt.c)
 list(APPEND APP_COMMON ${CMAKE_BINARY_DIR}/app/crt.c)
 set(APP_RESID ${RESID_SRC})
 list(REMOVE_ITEM APP_RESID ${VICE_SRC}/sid/resid.cc ${VICE_SRC}/resid/filter8580new.cc)
+amic64_sidbox(APP_RESID)
 list(APPEND APP_RESID ${RT_DIR}/filter8580new_amic64.cc ${RT_SRC})
 list(APPEND APP_RESID ${CMAKE_CURRENT_SOURCE_DIR}/../resid2x_inner.cc ${CMAKE_CURRENT_SOURCE_DIR}/../resid2x_engine.c)
 # VICE's cold code built for size (15 Dec 2026): AmigaDOS loads the whole program at every start, and
@@ -335,6 +338,7 @@ endif()
 # models, both rates). The rest of AmiC64 keeps -fno-expensive-optimizations.
 set_property(SOURCE ${APP_RESID} APPEND PROPERTY COMPILE_OPTIONS -fexpensive-optimizations)
 set_property(SOURCE ${APP_RESID} APPEND PROPERTY COMPILE_DEFINITIONS NDEBUG)
+amic64_sidbox_noprofile()
 add_executable(AmiC64 ${SHIFT_SRC} ${APP_COMMON} ${VICE_X64_SRC} ${APP_RESID}
 	${AMIC64_SRC_DIR}/amic64/amic64_host.c ${AMIC64_SRC_DIR}/amic64/amic64_main.c
 	${AMIC64_SRC_DIR}/amic64/amic64_ui.c ${AMIC64_SRC_DIR}/amic64/amic64_status.c ${AMIC64_SRC_DIR}/amic64/amic64_diskcache.c

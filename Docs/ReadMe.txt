@@ -1,4 +1,4 @@
-AmiC64 for Amiga 1.2.2 (25.12.2026)
+AmiC64 for Amiga 1.2.3 (26.12.2026)
 ===================================
 Commodore 64 emulator for AGA and RTG Amigas, built on VICE 3.10.
 VICE (c) the VICE team; Amiga version by z00p. GPL-2.0 (see COPYING).
@@ -270,6 +270,17 @@ Licence
   GPL-2.0, as VICE (see COPYING). The source is on GitHub (z00p/AmiC64).
 
 History
+  1.2.3 (26.12.2026)  The sound. High SID quality has its treble back (Paula
+                         and AmiC64's own filter took some of it away) and
+                         fewer false tones in bright tunes. It takes about
+                         0.6 ms more of each frame (a frame has 20). Notes
+                         start, rise and fade when they should: some came in
+                         at the wrong moment, in IK+ and Skate or Die most of
+                         all. Fixed: with the 8580, notes could go missing or
+                         stay silent after fast-forward or a fast load.
+                         Fixed: loading a state could start a held note again
+                         or leave it stuck. Programs that read voice 3's
+                         envelope (ENV3) always got the same value.
   1.2.2 (25.12.2026)  The first full release. Quicker: about 20% less work
                          a frame on average, over five games timed on a
                          PiStorm A1200 (RTG). The joystick answers sooner, by

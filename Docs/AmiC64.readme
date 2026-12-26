@@ -2,15 +2,14 @@ Short:        C64 emulator (VICE) for PiStorm/Emu68
 Author:       the VICE team, krabobmkd (KVICE), z00p
 Uploader:     z00p
 Type:         misc/emu
-Version:      1.2.2
+Version:      1.2.3
 Architecture: m68k-amigaos >= 3.1.0
 Requires:     PiStorm with Emu68 (a 68060 is too slow), AGA or RTG, C64 ROMs
 Distribution: Aminet
 
 AmiC64 is a Commodore 64 emulator for AGA and RTG Amigas. It is VICE
 3.10's x64, by way of krabobmkd's KVICE, with an Amiga front end: a
-menu, AGA and RTG screens, Paula or AHI sound and joystick pads. This is
-its first full release.
+menu, AGA and RTG screens, Paula or AHI sound and joystick pads.
 
 Highlights
 ----------
@@ -22,8 +21,22 @@ Highlights
   USB pads, and fast tape and disk loading so you're not left waiting.
 - Full speed on a PiStorm A1200, on AGA or RTG.
 
+New in 1.2.3
+------------
+- Better SID sound: High quality has its treble back, with fewer false
+  tones in bright tunes.
+- Notes start, rise and fade when they should. Some used to come in at the
+  wrong moment, in IK+ and Skate or Die most of all.
+- Fixed: with the 8580, notes could go missing or stay silent after
+  fast-forward or a fast load.
+- Fixed: loading a save state could start a held note again or leave it
+  stuck.
+- Fixed: programs that read voice 3's envelope (ENV3) always got the same
+  value.
+
 New in 1.2.2
 ------------
+- The first full release.
 - Quicker: about 20% less work a frame on average, over five games timed
   on a PiStorm A1200 (RTG).
 - The joystick answers sooner, by 10 ms or more on average.

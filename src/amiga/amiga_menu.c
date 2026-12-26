@@ -1095,9 +1095,9 @@ static int open_menu(struct SysMenu *m)
 	{
 	extern const char Sys_Built[];   /* this build, not this file: made by CMake at every build */
 #ifdef AMIC64_TESTNAME   /* a test build says which one it is (cmake -DAMIC64_TESTNAME=name) */
-	sprintf(wintitle, "AmiC64 1.2.2 test build " AMIC64_TESTNAME " - VICE 3.10 - built %.17s", Sys_Built);
+	sprintf(wintitle, "AmiC64 1.2.3 test build " AMIC64_TESTNAME " - VICE 3.10 - built %.17s", Sys_Built);
 #else
-	sprintf(wintitle, "AmiC64 1.2.2 for Amiga - core: VICE 3.10 - built %.11s", Sys_Built);
+	sprintf(wintitle, "AmiC64 1.2.3 for Amiga - core: VICE 3.10 - built %.11s", Sys_Built);
 #endif
 	}
 #ifndef NO_BIGMENU

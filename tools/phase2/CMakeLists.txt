@@ -7,7 +7,7 @@
 # usage (WSL): cmake -S tools/phase2 -B <build> -DKVICE=<ext/kvice> -DROMDIR=<roms> && cmake --build <build> -j4
 # M68K_LINUX=ON (with -DCMAKE_TOOLCHAIN_FILE=tools/phase2/m68k-linux.cmake): x64 and x64-app only, built for
 # m68k-linux and run under qemu-m68k (big-endian, 32-bit long, zlib from ZLIB_SRC): the 68k harness for the
-# assembler 6510 core (frame hashes and 68k instruction counts; PLAN.md, 18 Dec 2026)
+# assembler 6510 core (frame hashes and 68k instruction counts; 18 Dec 2026)
 cmake_minimum_required(VERSION 3.13)
 option(M68K_LINUX "build x64 and x64-app for m68k-linux (C only, no reSID)" OFF)
 if(M68K_LINUX)
@@ -66,9 +66,10 @@ include(${CMAKE_CURRENT_SOURCE_DIR}/vicdiv.cmake)   # VIC-II raster position wit
 include(${CMAKE_CURRENT_SOURCE_DIR}/hotloop.cmake)   # cheaper 6510 loop and VIC-II register paths (after vicdiv)
 
 set(RESID_SRC ${VICE_SRC}/sid/resid.cc)
-foreach(f dac envelope extfilt filter pot sid version voice wave)   # filter8580new.cc: the NEW_8580_FILTER=1 alternative
+foreach(f dac envelope extfilt filter8580new pot sid version voice wave)   # as the Amiga build and VICE's default (until 25 Dec 2026 the PC had the older filter.cc)
 	list(APPEND RESID_SRC ${VICE_SRC}/resid/${f}.cc)
 endforeach()
+include(${CMAKE_CURRENT_SOURCE_DIR}/sidbox.cmake)   # SIDBOX_DIR: reSID that can average its voices
 
 set(INC_COMMON
 	${KVICE_AMIGA}/include ${VICE_SRC} ${VICE_SRC}/arch/headless ${VICE_SRC}/arch/shared ${VICE_SRC}/arch
@@ -102,7 +103,7 @@ file(READ ${VICE_SRC}/resid/siddefs.h.in SD)
 string(REPLACE "@RESID_INLINING@" "1" SD "${SD}")
 string(REPLACE "@RESID_INLINE@" "inline" SD "${SD}")
 string(REPLACE "@RESID_BRANCH_HINTS@" "1" SD "${SD}")
-string(REPLACE "@NEW_8580_FILTER@" "0" SD "${SD}")
+string(REPLACE "@NEW_8580_FILTER@" "1" SD "${SD}")
 string(REPLACE "@HAVE_BOOL@" "1" SD "${SD}")
 string(REPLACE "@HAVE_BUILTIN_EXPECT@" "1" SD "${SD}")
 string(REPLACE "@HAVE_LOG1P@" "1" SD "${SD}")
@@ -168,6 +169,7 @@ emu(x64-resid-rec cfg-resid vicii ${VICE_COMMON_REC} ${CMAKE_BINARY_DIR}/rec/sou
 # switched by AMIC64_SID2X): the high-quality option chosen on 14 Dec 2026
 set(RESID2X_SRC ${RESID_SRC})
 list(REMOVE_ITEM RESID2X_SRC ${VICE_SRC}/sid/resid.cc)
+amic64_sidbox(RESID2X_SRC)
 list(APPEND RESID2X_SRC ${CMAKE_CURRENT_SOURCE_DIR}/resid2x_inner.cc ${CMAKE_CURRENT_SOURCE_DIR}/resid2x_engine.c)
 emu(x64-resid2x-rec cfg-resid vicii ${VICE_COMMON_REC} ${CMAKE_BINARY_DIR}/rec/sound.c ${VICE_X64_SRC} ${RESID2X_SRC})
 endif()

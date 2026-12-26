@@ -55,7 +55,7 @@ extern int amic64_disks_warn;
 
 struct SysMenu amic64_menu;
 int amic64_onegame;                          /* ONEGAME: Help quits (Lupa) */
-int amic64_sid2x = -1;                       /* resid2x_engine.c: 2 high quality, 0 plain (-1: AMIC64_SID2X) */
+int amic64_sid2x = -1;                       /* resid2x_engine.c: 4 high quality, 0 plain (-1: AMIC64_SID2X) */
 
 static struct SysMenu global;                /* the settings of AmiC64.prefs (game_prefs: menu has a game's) */
 static char prefs_name[SYS_PATH] = "PROGDIR:AmiC64.prefs";
@@ -491,7 +491,7 @@ static void apply_settings(void)
 
     if (m->sidq != applied_sidq) {
         int old_engine = applied_sidq == 2 ? 0 : 1;
-        amic64_sid2x = m->sidq == 0 ? 2 : 0;
+        amic64_sid2x = m->sidq == 0 ? 4 : 0;
         if (applied_sidq >= 0 && engine == old_engine) {
             resources_set_int("SidEngine", !engine);   /* the same engine: opened again for the new rate */
         }
@@ -1227,7 +1227,7 @@ int amic64_ui_start(int argc, char **argv, char **av, int n, int *rc)
         av[n++] = "1541";
         Sys_Log("start: drive 8 is a 1541 (no 1541-II ROM)");
     }
-    amic64_sid2x = amic64_menu.sidq == 0 ? 2 : 0;
+    amic64_sid2x = amic64_menu.sidq == 0 ? 4 : 0;
     {
         const char *e = getenv("AMIC64_SID2X");   /* test switch, still wins */
         if (e != NULL && *e) amic64_sid2x = atoi(e);

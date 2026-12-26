@@ -62,6 +62,9 @@ Screenshots from VICE's x64, the core AmiC64 runs. Games are their makers' own; 
 - `tools/phase2/upstream.py`: six fixes from VICE after 3.10 (CIA timers and TOD, the 1541's VIA1)
   and one for KVICE (interrupts noticed late), applied the same way (`AMIC64_UPSTREAM`, on by default).
   It also takes out VICE's random joystick delay.
+- `tools/phase2/sidbox.py`: reSID's fast mode with each voice averaged over the step (High quality), its
+  envelope on the one-cycle model's time, and fixes for ENV3, 8580 writes and save states, applied the
+  same way. `tools/sid/fir27.py` makes the filter that goes with it.
 - `tools/phase2/hotloop.py`: a cheaper 6510 loop and VIC-II register paths, applied the same way
   (`AMIC64_HOTLOOP`, off by default, on in releases).
 - `tools/phase2/amiga/profile.txz`: branch counts from real runs, which GCC uses to lay out the

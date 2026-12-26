@@ -9,6 +9,8 @@
  *   1           2x, pairs averaged
  *   2           2x, 7-tap half-band filter (the one chosen: as close as VICE's interpolate)
  *   3           2x, 11-tap half-band filter
+ *   4           2x, each voice averaged over the step (sidbox.py) and a 27-tap filter that also makes up
+ *               the treble the averaging and Paula lose: the high quality option since 25 Dec 2026
  */
 
 #include "vice.h"
@@ -31,10 +33,22 @@ extern sid_engine_t vice_resid_hooks;
 static const int box[2] = { 256, 256 };
 static const int hb7[7] = { -16, 0, 144, 256, 144, 0, -16 };
 static const int hb11[11] = { 3, 0, -25, 0, 150, 256, 150, 0, -25, 0, 3 };
+/* Mode 4, scaled to 1 << SHIFT27. Up to 10 kHz: 1 / (Paula holding each sample * the averaging over a step),
+ * with a gentle fall (one pole at 21 kHz: -0.7 dB at 8 kHz) that puts it level with recordings of three real
+ * 6581s; from 12.3 kHz: down. Fitted to 4 tunes, checked on 2 others (tools/sid/fir27.py
+ * makes it). The largest gain is 1.33 times, at 10 kHz; the clamp below catches the rest. */
+#define SHIFT27 12
+#define NT27 27
+static const short eq27[NT27 / 2 + 1] = { 49, 12, -92, -19, 140, 22, -219, -40, 339, 72, -588, -214, 1400, 2372 };
+#ifdef AMIC64_SIDBOX
+extern int amic64_sid_box;      /* resid/wave.cc as sidbox.py writes it */
+#else
+static int amic64_sid_box;      /* a build with VICE's own reSID: nothing to turn on */
+#endif
 
 struct sound_s {
     struct sound_s *inner;  /* VICE's reSID state (its own struct sound_s, opaque here) */
-    int mode;               /* 0 off, 1-3 as above */
+    int mode;               /* 0 off, 1-4 as above */
     const int *taps;
     int ntaps;
     short *w;               /* 2x samples not yet used, history first */
@@ -47,13 +61,13 @@ static int sid2x_mode(void)
 {
     const char *e = getenv("AMIC64_SID2X");
 #ifdef AMIC64_APP
-    extern int amic64_sid2x;         /* the Sound menu's SID quality (amic64_ui.c): 2 high, 0 fast */
-    int m = amic64_sid2x >= 0 ? amic64_sid2x : e && *e ? atoi(e) : 2;   /* high quality by default (15 Dec 2026) */
+    extern int amic64_sid2x;         /* the Sound menu's SID quality (amic64_ui.c): 4 high, 0 fast */
+    int m = amic64_sid2x >= 0 ? amic64_sid2x : e && *e ? atoi(e) : 4;   /* high quality by default (15 Dec 2026) */
 #else
     int m = e ? atoi(e) : 0;
 #endif
 
-    return (m >= 0 && m <= 3) ? m : 0;
+    return (m >= 0 && m <= 4) ? m : 0;
 }
 
 /* AmiC64's start-up trace, where there is one (weak: the PC builds have none) */
@@ -81,8 +95,10 @@ static int r2_init(sound_t *psid, int speed, int cycles_per_sec, int factor)
         case 1: psid->taps = box; psid->ntaps = 2; break;
         case 2: psid->taps = hb7; psid->ntaps = 7; break;
         case 3: psid->taps = hb11; psid->ntaps = 11; break;
+        case 4: psid->taps = NULL; psid->ntaps = NT27; break;
         default: psid->taps = NULL; psid->ntaps = 0; break;
     }
+    amic64_sid_box = psid->mode == 4;
     psid->wn = 0;
     R2TRACE("sid: init");
     if (psid->mode == 0) {
@@ -90,7 +106,8 @@ static int r2_init(sound_t *psid, int speed, int cycles_per_sec, int factor)
         R2TRACE("sid: init done");
         return r;
     }
-    log_message(sound_log, "AmiC64: reSID at %dHz, %d-tap filter down to %dHz", speed * 2, psid->ntaps, speed);
+    log_message(sound_log, "AmiC64: reSID at %dHz%s, %d-tap filter down to %dHz", speed * 2,
+                psid->mode == 4 ? ", voices averaged" : "", psid->ntaps, speed);
     {
         int r = vice_resid_hooks.init(psid->inner, speed * 2, cycles_per_sec, factor);
         R2TRACE("sid: init done (2x)");
@@ -149,7 +166,23 @@ static int r2_calculate_samples(sound_t *psid, short *pbuf, int nr, int interlea
     if (need > psid->wn) {
         psid->wn += vice_resid_hooks.calculate_samples(psid->inner, psid->w + psid->wn, need - psid->wn, 1, delta_t);
     }
-    for (got = 0, i = 0; got < nr && i + nt <= psid->wn; got++, i += 2) {
+    got = 0;
+    i = 0;
+    if (psid->mode == 4) {
+        for (; got < nr && i + NT27 <= psid->wn; got++, i += 2) {
+            const short *a = psid->w + i, *b = a + NT27 - 1, *t = eq27;
+            long acc = 1L << (SHIFT27 - 1);
+
+            /* symmetric: the pairs first, then the middle one (the sums stay under 2^28) */
+            for (k = 0; k < NT27 / 2; k++) {
+                acc += (long)*t++ * ((int)*a++ + *b--);
+            }
+            acc += (long)*t * *a;
+            acc >>= SHIFT27;
+            pbuf[got * interleave] = (short)(acc > 32767 ? 32767 : (acc < -32768 ? -32768 : acc));
+        }
+    }
+    for (; psid->mode != 4 && got < nr && i + nt <= psid->wn; got++, i += 2) {
         long acc = 0;
 
         for (k = 0; k < nt; k++) {
