@@ -19,13 +19,16 @@ if(AMIC64_SIDBOX)
 	set_source_files_properties(${CMAKE_CURRENT_LIST_DIR}/resid2x_inner.cc ${CMAKE_CURRENT_LIST_DIR}/resid2x_engine.c
 		PROPERTIES COMPILE_DEFINITIONS AMIC64_SIDBOX=1 INCLUDE_DIRECTORIES ${CMAKE_BINARY_DIR}/sidbox)
 endif()
-# amic64_sidbox_noprofile(): call it after the list's own options are set. A profile made before the copies has
+# amic64_sidbox_flags(): call it after the list's own options are set. A profile made before the copies has
 # another SID::clock in it: gcc then takes the SID's inner loop for cold code and builds it small, +0.8 ms a
-# frame on the A1200 (25 Dec 2026). So the copies are built without it, at -O3.
-macro(amic64_sidbox_noprofile)
+# frame on the A1200 (25 Dec 2026). amiga/profile.txz has the copies in it since 26 Dec 2026. After a change to
+# their clocking, until a new profile is made: -DAMIC64_SIDBOX_FLAGS="-O3 -fno-profile-use -fno-branch-probabilities".
+set(AMIC64_SIDBOX_FLAGS "-O3" CACHE STRING "Extra compiler flags of the reSID copies")
+separate_arguments(AMIC64_SIDBOX_FLAG_LIST UNIX_COMMAND "${AMIC64_SIDBOX_FLAGS}")
+macro(amic64_sidbox_flags)
 	if(AMIC64_SIDBOX)
 		foreach(sbf dac envelope extfilt filter8580new pot sid version voice wave)
-			set_property(SOURCE ${SIDBOX_DIR}/${sbf}.cc APPEND PROPERTY COMPILE_OPTIONS -O3 -fno-profile-use -fno-branch-probabilities)
+			set_property(SOURCE ${SIDBOX_DIR}/${sbf}.cc APPEND PROPERTY COMPILE_OPTIONS ${AMIC64_SIDBOX_FLAG_LIST})
 		endforeach()
 	endif()
 endmacro()

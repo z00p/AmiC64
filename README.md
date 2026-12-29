@@ -64,7 +64,10 @@ Screenshots from VICE's x64, the core AmiC64 runs. Games are their makers' own; 
   It also takes out VICE's random joystick delay.
 - `tools/phase2/sidbox.py`: reSID's fast mode with each voice averaged over the step (High quality), its
   envelope on the one-cycle model's time, and fixes for ENV3, 8580 writes and save states, applied the
-  same way. `tools/sid/fir27.py` makes the filter that goes with it.
+  same way. `tools/sid/fir27.py` makes the filter that goes with it. It also cuts the work a sample
+  takes, with the same output.
+- `tools/leadsim`: a PC model of the AGA frame pacing, using the same rule file as AmiC64
+  (`src/amiga/lead_drop.h`).
 - `tools/phase2/hotloop.py`: a cheaper 6510 loop and VIC-II register paths, applied the same way
   (`AMIC64_HOTLOOP`, off by default, on in releases).
 - `tools/phase2/amiga/profile.txz`: branch counts from real runs, which GCC uses to lay out the

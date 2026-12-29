@@ -29,7 +29,7 @@
 #include <stdarg.h>
 
 unsigned long __stack = 256 * 1024;   /* libnix: enlarge the stack at start */
-static const char ver[] __attribute__((used)) = "AmiC64 1.2.3 (VICE 3.10; Amiga layer from Arnold 2.2), GPL-2.0";
+static const char ver[] __attribute__((used)) = "AmiC64 1.2.4 (VICE 3.10; Amiga layer from Arnold 2.2), GPL-2.0";
 
 /* ---- diagnostic log ----
  * Buffered (15 Dec 2026): with the drawer on the NAS every flushed line was a network write of
@@ -197,7 +197,7 @@ static int pal_dirty, pal_dirty_all, pal_lo, pal_hi;
 /* heartbeat counters (15 Oct 2026: SKIP=0 freezes on the A1200 PiStorm) */
 static unsigned long hb_safe_waits, hb_refused, hb_reuse_waits;
 static int hb_log_waits; static void hb_log(const char *fmt, ...); static void hb_dump(void); static int line_planes4(const unsigned char *src); static void bpu_fit(int next); static void bpu_reset(void); static void bpu_audit(void);   /* agaperf (end of file): heartbeat ring; displayed planes fitted to the picture */
-static void lead_flip_wait(void); static void beam_measure(void);   /* frame lead (sonic16 AGA, by Sys_WaitFrame) */
+static int lead_flip_wait(void); static void beam_measure(void);   /* frame lead (sonic16 AGA, by Sys_WaitFrame) */
 int Sys_PalAll;   /* PALALL argument (15 Oct 2026: GnG colour scramble test on the A1200) */
 int Sys_AllLines, Sys_SafeFlip;   /* ALLLINES / SAFEFLIP (17 Oct 2026: torn frames on the A1200) */
 static void light_pens(void);   /* AmiC64 drive light: its two pens (below) */
@@ -514,7 +514,8 @@ static int vs_choose(int b, int ndirty)
  * the chunky frame (rows under the OSD label excepted), and the hardware
  * copper list's BPL1PT is compared with the plane pointer of the buffer the
  * display should show. Slow (reads chip RAM); counts go into the perf report. */
-int Sys_Audit;
+int Sys_Audit;                       /* 2: only the three pictures after one left out (lead_drop.h) */
+static int audit_left;
 static void audit_frame(const unsigned char *chunky, int pitch, struct BitMap *bm, int b)
 {
 	int y, g, p, k, bad = 0, y0 = Sys_Osd ? 12 : 0;
@@ -1726,7 +1727,7 @@ void Sys_ShowFrame(const unsigned char *chunky, int pitch)
 	t0 = Sys_Micros(); Sys_Perf.show_vb = GfxBase->VBCounter; Sys_Perf.show_beam = ((custom.vposr & 1) << 8) | (custom.vhposr >> 8);
 	next = (shown + 1) % NBUF;
 	collect_safe();
-	if (Sys_Audit) { collect_disp(); audit_copper(); }
+	if (Sys_Audit == 1) { collect_disp(); audit_copper(); }
 	if (!buf_safe[next]) {
 		hb_safe_waits++;
 		if (hb_log_waits) hb_log("wait: buffer %d not safe yet (shown %d, safe_out %d, disp_out %d)", next, shown, safe_out, disp_out);
@@ -1780,7 +1781,7 @@ void Sys_ShowFrame(const unsigned char *chunky, int pitch)
 			Sys_Perf.c2p_lines++;
 		}
 	}
-	if (Sys_Audit) audit_frame(chunky, pitch, bm, next);
+	if (Sys_Audit == 1 || (Sys_Audit == 2 && audit_left > 0 && audit_left--)) audit_frame(chunky, pitch, bm, next);
 	if (Sys_Osd) {
 		draw_osd(bm);
 #ifndef NO_SHADOW
@@ -1815,7 +1816,7 @@ void Sys_ShowFrame(const unsigned char *chunky, int pitch)
 		if (safe_pend[next]) { WaitPort(safeport); collect_safe(); }
 		else { WaitPort(dispport); collect_disp(); }
 	}
-	lead_flip_wait();
+	if (lead_flip_wait()) { frames++; t1 = Sys_Micros(); Sys_Perf.wait_us += t1 - t0; Sys_Perf.wait_disp_us += t1 - t0; return; }
 	bpu_fit(next); Sys_Perf.flip_vb = GfxBase->VBCounter; Sys_Perf.flip_beam = ((custom.vposr & 1) << 8) | (custom.vhposr >> 8); if (!ChangeScreenBuffer(scr, sb[next])) hb_refused++;
 	else {
 #ifndef NO_LAGLOG
@@ -1941,14 +1942,29 @@ static void beam_now(unsigned long *vb, int *y)
 		if (l >= 8 && vb_count() == v) { *vb = v; *y = l; return; }
 	}
 }
-/* before a flip: the frame flipped last must be on the screen (its VBlank passed) */
-static void lead_flip_wait(void)
+/* before a flip: the frame flipped last must be on the screen (its VBlank passed). 1: leave this picture out
+ * instead, to get back on time (lead_drop.h): as for a refused flip, its lines are in the buffer the next
+ * picture goes into. */
+#include "lead_drop.h"
+static LeadDrop lead_drop;
+static int lead_was_late;             /* the frame before missed its VBlank */
+static unsigned long lead_drops;
+int Sys_LeadNoDrop;
+unsigned long Sys_FlipWaitUs;         /* time spent waiting here (the caller sets it to 0): not the frame's work */
+static int lead_flip_wait(void)
 {
-	unsigned long vb;
-	int y;
-	if (!flipped || !lead_us()) return;
+	unsigned long vb, t0;
+	int y, waits;
+	if (!flipped || !lead_us()) return 0;
 	beam_now(&vb, &y);
-	if (vb == Sys_Perf.flip_vb) { lead_flip_waits++; WaitTOF(); }
+	waits = vb == Sys_Perf.flip_vb;
+	if (!Sys_LeadNoDrop && lead_drop_step(&lead_drop, lead_was_late, waits)) {
+		if (lead_drops++ < 8) Sys_Log("pacing: one picture left out to get back on time (frame %ld)", (long)frames);
+		audit_left = 3;
+		return 1;
+	}
+	if (waits) { lead_flip_waits++; t0 = Sys_Micros(); WaitTOF(); Sys_FlipWaitUs += Sys_Micros() - t0; }
+	return 0;
 }
 /* Sys_WaitFrame's VBlank pacing with a lead: the behind time, as there */
 static long lead_wait(int lead)
@@ -1957,6 +1973,7 @@ static long lead_wait(int lead)
 	long rem;
 	int y;
 	beam_now(&vb, &y);
+	lead_was_late = 1;
 	if (lead_tgt && (long)(vb - lead_tgt) > 10) {   /* more than 10 frames behind (a slow machine): */
 		rem = (long)(vb - lead_tgt) * (long)Sys_DisplayFrameUs;   /* start again from the next VBlank, */
 		lead_tgt = vb + 2; lead_late++; Sys_Perf.late_frames++;   /* no wait, still behind for the skip */
@@ -1968,6 +1985,7 @@ static long lead_wait(int lead)
 	rem = (long)(lead_tgt - vb) * (long)Sys_DisplayFrameUs - (long)y * (long)line_us;
 	lead_tgt++;   /* the next frame's */
 	if (rem < 0) { lead_late++; Sys_Perf.late_frames++; return -rem; }
+	lead_was_late = 0;
 	if (rem - lead > 500) timer_delay((unsigned long)(rem - lead));
 	return 0;
 }
@@ -2032,7 +2050,7 @@ long Sys_WaitFrame(void)
 		}
 	} else if (lead_us()) {
 		was_timer = 0;
-		if (due == 0) { lead_tgt = 0; due = 1; }   /* (due: only "not restarted" here) */
+		if (due == 0) { lead_tgt = 0; lead_was_late = 0; due = 1; }   /* (due: only "not restarted" here) */
 		behind = lead_wait(lead_us());
 	} else {
 		was_timer = 0;
@@ -2159,7 +2177,8 @@ unsigned long Sys_Millis(void) { return frames * 20; }
 void Sys_TimerClose(void)
 {
 	if (lock_frames) Sys_Log("pacing: %lu frames timed to the HDMI refresh, %lu moved more than 1 ms", lock_frames, lock_snaps);
-	if (lead_frames) Sys_Log("pacing: %lu frames with a lead, %lu missed their VBlank, %lu flips waited for the one before", lead_frames, lead_late, lead_flip_waits);
+	if (Sys_Audit) Sys_Log("audit: %lu pictures read back, %lu wrong", Sys_Perf.audit_frames, Sys_Perf.audit_bad_frames);
+	if (lead_frames) Sys_Log("pacing: %lu frames with a lead, %lu missed their VBlank, %lu flips waited for the one before, %lu pictures left out", lead_frames, lead_late, lead_flip_waits, lead_drops);
 	if (Sys_Perf.lag_n) Sys_Log("lag: stick sample to picture avg %lu min %lu max %lu us over %lu frames, %lu over a display period",
 		Sys_Perf.lag_sum / Sys_Perf.lag_n, Sys_Perf.lag_min, Sys_Perf.lag_max, Sys_Perf.lag_n, Sys_Perf.lag_over);
 	if (Sys_Perf.ls_n) Sys_Log("lag: late start in %lu frames, offset avg %lu max %lu us after the blank, work max %lu us, %lu holds",

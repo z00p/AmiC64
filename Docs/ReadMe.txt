@@ -1,4 +1,4 @@
-AmiC64 for Amiga 1.2.3 (26.12.2026)
+AmiC64 for Amiga 1.2.4 (29.12.2026)
 ===================================
 Commodore 64 emulator for AGA and RTG Amigas, built on VICE 3.10.
 VICE (c) the VICE team; Amiga version by z00p. GPL-2.0 (see COPYING).
@@ -270,6 +270,13 @@ Licence
   GPL-2.0, as VICE (see COPYING). The source is on GitHub (z00p/AmiC64).
 
 History
+  1.2.4 (29.12.2026)  AGA: if one frame ran late, the picture could stay up
+                         to a frame behind the joystick until you opened the
+                         menu. Now it catches up after about a second (in
+                         Bounder, about 15 ms sooner on average). Quicker
+                         sound that sounds just the same: 2 to 17% less work
+                         a frame, over three games timed on a PiStorm A1200
+                         (RTG, High quality).
   1.2.3 (26.12.2026)  The sound. High SID quality has its treble back (Paula
                          and AmiC64's own filter took some of it away) and
                          fewer false tones in bright tunes. It takes about

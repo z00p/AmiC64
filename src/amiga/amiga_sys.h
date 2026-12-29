@@ -330,6 +330,8 @@ extern int Sys_LightCheck;      /* test: light always lit, its copy checked agai
 void Sys_SetTrack(int half_track);      /* drive 8's head (VICE half tracks), shown beside its lit light */
 void Sys_SetLight(int which, int on);
 void Sys_PacingRestart(void);             /* 1.5: the next Sys_WaitFrame restarts the schedule from now */
+extern int Sys_LeadNoDrop;                /* test: 1 = never leave a picture out to get back on time (lead_drop.h) */
+extern unsigned long Sys_FlipWaitUs;      /* AGA: Sys_ShowFrame's wait for the VBlank before its flip, added up (set it to 0) */
 void Sys_AudioSkip(const unsigned char *s16stereo, int samples);   /* 1.5: a block not played, through the DC filter only */
 void Sys_AudioDcState(long *v, int set);   /* save states: the sound DC filter (5 values: x l/r, y l/r, on) */
 void Sys_LogStart(int argc);        /* the first line: machine, memory, start mode */

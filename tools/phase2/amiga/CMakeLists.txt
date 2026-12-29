@@ -338,7 +338,7 @@ endif()
 # models, both rates). The rest of AmiC64 keeps -fno-expensive-optimizations.
 set_property(SOURCE ${APP_RESID} APPEND PROPERTY COMPILE_OPTIONS -fexpensive-optimizations)
 set_property(SOURCE ${APP_RESID} APPEND PROPERTY COMPILE_DEFINITIONS NDEBUG)
-amic64_sidbox_noprofile()
+amic64_sidbox_flags()
 add_executable(AmiC64 ${SHIFT_SRC} ${APP_COMMON} ${VICE_X64_SRC} ${APP_RESID}
 	${AMIC64_SRC_DIR}/amic64/amic64_host.c ${AMIC64_SRC_DIR}/amic64/amic64_main.c
 	${AMIC64_SRC_DIR}/amic64/amic64_ui.c ${AMIC64_SRC_DIR}/amic64/amic64_status.c ${AMIC64_SRC_DIR}/amic64/amic64_diskcache.c

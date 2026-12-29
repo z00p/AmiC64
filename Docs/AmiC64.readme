@@ -2,7 +2,7 @@ Short:        C64 emulator (VICE) for PiStorm/Emu68
 Author:       the VICE team, krabobmkd (KVICE), z00p
 Uploader:     z00p
 Type:         misc/emu
-Version:      1.2.3
+Version:      1.2.4
 Architecture: m68k-amigaos >= 3.1.0
 Requires:     PiStorm with Emu68 (a 68060 is too slow), AGA or RTG, C64 ROMs
 Distribution: Aminet
@@ -20,6 +20,14 @@ Highlights
 - Easy to use: a proper menu, settings per game, save states, CD32 and
   USB pads, and fast tape and disk loading so you're not left waiting.
 - Full speed on a PiStorm A1200, on AGA or RTG.
+
+New in 1.2.4
+------------
+- Better controls on AGA: if one frame ran late, the picture could stay up
+  to a frame behind the joystick until you opened the menu. Now it catches
+  up after about a second. In Bounder that's about 15 ms sooner on average.
+- Quicker sound, and it sounds just the same: 2 to 17% less work a frame,
+  over three games timed on a PiStorm A1200 (RTG, High quality).
 
 New in 1.2.3
 ------------

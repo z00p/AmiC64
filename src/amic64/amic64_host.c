@@ -857,7 +857,7 @@ static void amic64_audio_frame(void)
 /* test switches (AmigaDOS variables, read once): AMIC64_FRAMES=n quits after n frames (runs that end
    by themselves, for WinUAE and the A1200), AMIC64_SNAP=n saves the picture at frame n as
    PROGDIR:snap-<n>.png */
-static long test_frames = -1, test_snap = -1, rec_secs = -1, test_help = -1, test_save = -1, test_load = -1, test_ffwd = -1, test_stall = -1;
+static long test_frames = -1, test_snap = -1, rec_secs = -1, test_help = -1, test_save = -1, test_load = -1, test_ffwd = -1, test_stall = -1, test_late = -1;
 static int test_read = 0, was_warp = 0, tape_fast_was = 0;
 
 /* Power ON (17 Dec 2026): fast tape left on from the last game ends here, before VICE's autostart
@@ -927,9 +927,14 @@ void vsyncarch_postsync(void)
         rec_secs = amic64_env("AMIC64_REC");
         test_help = amic64_env("AMIC64_HELPAT");   /* test: press Help at this frame (the menu, for remote checks) */
         test_stall = amic64_env("AMIC64_STALLTEST");
+        test_late = amic64_env("AMIC64_LATETEST");   /* test: 25 ms lost every this many frames (AGA lateness) */
+        if (amic64_env("AMIC64_AUDIT") > 0) {
+            Sys_Audit = 2;                   /* test: AGA screen memory checked after each picture left out */
+        }
         test_save = amic64_env("AMIC64_SAVEAT");   /* test: save state 1 at this frame */
         test_load = amic64_env("AMIC64_LOADAT");   /* test: load state 1 at this frame */
         test_ffwd = amic64_env("AMIC64_FFWDAT");   /* test: hold F9 (fast-forward) for 250 frames from this frame */
+        Sys_LeadNoDrop = amic64_env("AMIC64_NODROP") > 0;   /* test: AGA as before 29 Dec 2026, no picture left out */
         Sys_LightCheck = amic64_env("AMIC64_LIGHTCHECK") > 0;   /* test: the light copy checked each frame */
         if (GetVar((STRPTR)"AMIC64_KEYS", (STRPTR)test_keys, sizeof test_keys, 0) > 0) {
             test_kp = test_keys;
@@ -1076,6 +1081,7 @@ void vsyncarch_postsync(void)
         split_t1 = t2;
     }
     Sys_StallStage(3);
+    Sys_FlipWaitUs = 0;
     if (disp_open && amic64_canvas != NULL && amic64_canvas->draw_buffer != NULL) {
         draw_buffer_t *db = amic64_canvas->draw_buffer;
 
@@ -1089,11 +1095,11 @@ void vsyncarch_postsync(void)
 
         Sys_StallStage(0);
         if (split_on && busy_t0 != 0) {
-            split_show += now - split_t1;
+            split_show += now - split_t1 - Sys_FlipWaitUs;
             split_n++;
         }
         if (busy_t0 != 0) {                  /* the frame's own work: from the last wait's end to here */
-            unsigned long b = now - busy_t0;
+            unsigned long b = now - busy_t0 - Sys_FlipWaitUs;   /* waiting for the VBlank to flip (AGA) is not work */
 
             busy_sum += b;
             busy_n++;
@@ -1120,8 +1126,14 @@ void vsyncarch_postsync(void)
     busy_t0 = Sys_Micros();
     Sys_StallStage(1);
     amic64_read_sticks();                    /* for the frame about to run */
+    if (!Sys_RtgActive) {
+        Sys_LagSample();                     /* AGA: "lag:" in the log, from here to the picture (on RTG it also drives the late start) */
+    }
     if (frame_no == test_stall) {            /* AMIC64_STALLTEST=n: a 1 s stall in that frame, for the log */
         while (Sys_Micros() - busy_t0 < 1000000) { }
+    }
+    if (test_late > 0 && frame_no % test_late == 0) {
+        while (Sys_Micros() - busy_t0 < 25000) { }
     }
     if (frame_no % 50 == 0) {
         Sys_Heartbeat(frame_no, behind);

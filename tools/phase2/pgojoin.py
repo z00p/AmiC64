@@ -1,13 +1,17 @@
-"""pgojoin.py <core profile dir> <app run 1 (.gcda tree)> <app run 2> <out>: one profile for AmiC64 out of three recordings.
+"""pgojoin.py <core profile dir> <app run 1 (.gcda tree)> <app run 2> ... <out>: one profile for AmiC64 out of several recordings.
 Run in WSL with python3 -I. Each tree has CMakeFiles/AmiC64.dir/... in it.
- 1. the two app runs (sound: one with a 6581, one with an 8580) are merged with gcov-tool, byte order swapped for it and back;
+ 1. the app runs (sound: High quality with a 6581 and with an 8580, Fast, FastSID: a setting no run used counts as cold code
+    and gets built small) are merged with gcov-tool, byte order swapped for it and back;
  2. per function: the core recording (x64-resid, ten games) where the function has the same shape, else the app's.
     SID and sound files always come from the app runs.
+Train on more than music: with only busy tunes in it the profile made Bounder's in-game sound 0.13 ms a frame slower.
+amiga/profile.txz (26 Dec 2026): the sound files (sidbox/resid, resid2x, sid) from seven runs (Wizball and IK+ High 6581 and 8580, Bounder in
+the game High 6581, Commando Fast and FastSID), all the others as in 1.2.2's profile, which timed a little better than the new ones.
 The summary goes before the functions (gcc reads in order: after them it counts as empty, and everything looks cold).
 gcov on the Amiga: never add to an existing profile with AmiC64 itself: the second run crashed the machine at exit
 (WinUAE, 25 Dec 2026, probably the A1200 too). x64-resid does it without trouble."""
 import array,subprocess,sys
-CORE,R1,R2,OUT=sys.argv[1:5]; T=OUT.rstrip('/')+'-tmp/'
+CORE,*RUNS,OUT=sys.argv[1:]; T=OUT.rstrip('/')+'-tmp/'
 import struct,os,re,shutil
 def files(r): return {(d+'/'+f).split('AmiC64.dir/',1)[1]:d+'/'+f for d,_,fs in os.walk(r) for f in fs if f.endswith('.gcda')}
 def recs(p):   # header, summary records, {(ident,line,cfg): words}
@@ -27,10 +31,14 @@ def swap(root):
             if f.endswith('.gcda'):
                 a=array.array('I',open(d+'/'+f,'rb').read()); a.byteswap(); open(d+'/'+f,'wb').write(a.tobytes())
 shutil.rmtree(T,1)
-for n,r in (('a',R1),('b',R2)): shutil.copytree(r,T+n); swap(T+n)
-for d,_,_ in os.walk(T+'a'): os.makedirs(T+'m'+d[len(T+'a'):],exist_ok=True)      # gcov-tool skips files it has no drawer for
-subprocess.run(['/opt/amiga/bin/m68k-amigaos-gcov-tool','merge','-o',T+'m',T+'a',T+'b'],check=True); swap(T+'m')
-g,m=files(CORE),files(T+'m'); out=OUT+'/CMakeFiles/AmiC64.dir/'; shutil.rmtree(OUT,1)
+shutil.copytree(RUNS[0],T+'m0'); swap(T+'m0')
+for i,r in enumerate(RUNS[1:],1):
+    a,b,m='%sm%d'%(T,i-1),'%sr%d'%(T,i),'%sm%d'%(T,i)
+    shutil.copytree(r,b); swap(b)
+    for d,_,_ in os.walk(a): os.makedirs(m+d[len(a):],exist_ok=True)      # gcov-tool skips files it has no drawer for
+    subprocess.run(['/opt/amiga/bin/m68k-amigaos-gcov-tool','merge','-o',m,a,b],check=True)
+M_=T+'m%d'%(len(RUNS)-1); swap(M_)
+g,m=files(CORE),files(M_); out=OUT+'/CMakeFiles/AmiC64.dir/'; shutil.rmtree(OUT,1)
 n=dict(core=0,app=0,swapped=0,files=0)
 for f,p in m.items():
     h,o,M=recs(p); sound=re.search(r'/resid/|/sid/|resid2x|resid-tables|src/sound\.c',f)
