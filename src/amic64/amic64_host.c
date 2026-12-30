@@ -23,6 +23,7 @@
 #include "cmdline.h"
 #include "keyboard.h"
 #include "joystick.h"
+#include "maincpu.h"
 #include "joyport.h"
 #include "mouse.h"
 #include "mouse_paddle.h"
@@ -661,9 +662,22 @@ void amic64_host_keys_reset(void)
 static long frame_no = 0;
 
 
-static void presync_body(void)
+/* the keys that came in since the last look. Twice a frame: in presync, as Help, the disk and the state keys are
+   seen to there, and after the frame's wait (30 Dec 2026), so the frame about to run has the latest ones */
+static void keys_read(void)
 {
     int code, down, qual;
+
+    if (Sys_Poll()) {
+        archdep_vice_exit(0);
+    }
+    while (Sys_GetKey(&code, &down, &qual)) {
+        amic64_key(code, down, qual);
+    }
+}
+
+static void presync_body(void)
+{
     static int traced;
 
     if (!traced) { traced = 1; amic64_trace("first presync"); }
@@ -681,9 +695,6 @@ static void presync_body(void)
         }
         return;
     }
-    if (Sys_Poll()) {
-        archdep_vice_exit(0);
-    }
     if (strcmp(remap_built, amic64_menu.remap)) {   /* the key map changed (menu, game prefs) */
         remap_build(amic64_menu.remap);
     }
@@ -691,9 +702,7 @@ static void presync_body(void)
         amic64_disks_warn = 0;
         Sys_OsdMessage("Disk not saved: can't write it");
     }
-    while (Sys_GetKey(&code, &down, &qual)) {
-        amic64_key(code, down, qual);
-    }
+    keys_read();
     if (Sys_Poll()) {
         archdep_vice_exit(0);
     }
@@ -738,7 +747,19 @@ static void presync_body(void)
 /* Pad 1 (Amiga port 2, plus the keyboard as joystick) in the C64's port 2, or port 1 when swapped;
    Pad 2 (Amiga port 1) in the other. The bits are VICE's (up 1, down 2, left 4, right 8, fire 16).
    Read after the frame's wait (1.2.2), so the frame about to run sees the stick as it is now; read
-   before it, in presync, it was as old as the wait (~8 ms in Bounder). */
+   before it, in presync, it was as old as the wait (~8 ms in Bounder).
+   Set at once, not through joystick_set_value_absolute()'s alarm: that lands a cycle later (upstream.py), which is
+   too late when the game is reading the port right now (30 Dec 2026). */
+static int stick_reread = 1;                 /* AMIC64_STICK=0: only once a frame, as 1.2.4 */
+
+static void stick_set(int port, unsigned v)
+{
+    static uint16_t all[JOYPORT_MAX_PORTS];
+
+    all[port] = (uint16_t)v;
+    joystick_event_playback(0, all);
+}
+
 static void amic64_read_sticks(void)
 {
     unsigned joy;
@@ -752,14 +773,37 @@ static void amic64_read_sticks(void)
         int sw = amic64_menu.swapports;
 
         if (joy != joy_prev) {
-            joystick_set_value_absolute(sw ? JOYPORT_1 : JOYPORT_2, (uint16_t)joy);
+            stick_set(sw ? JOYPORT_1 : JOYPORT_2, joy);
             joy_prev = joy;
         }
         if (j1 != joy1_prev) {
-            joystick_set_value_absolute(sw ? JOYPORT_2 : JOYPORT_1, (uint16_t)j1);
+            stick_set(sw ? JOYPORT_2 : JOYPORT_1, j1);
             joy1_prev = j1;
         }
     }
+}
+
+/* The stick again as the game reads its port (30 Dec 2026; as Arnold 1.8). A frame is emulated in 5 to 12 ms, and
+   most games look at the stick near its end, in the lines below the picture: by then the reading from the frame's
+   start is that old. At most STICK_MORE a frame and STICK_GAP C64 cycles apart, so a game that polls in a loop
+   costs little more. A KTRL pad on the low clock is read once a frame, as CD32 games do (amiga_joy.c). */
+#define STICK_MORE 3
+#define STICK_GAP 4000
+static int stick_more = 0;
+static CLOCK stick_last = 0;
+uint8_t __real_read_joyport_dig(int port);
+
+uint8_t __wrap_read_joyport_dig(int port)
+{
+    if (stick_more > 0 && maincpu_clk - stick_last >= STICK_GAP) {
+        stick_more--;
+        stick_last = maincpu_clk;
+        Sys_LagReread();
+        Sys_JoyPortOnly = 1;                 /* not the USB pads: 0.4 ms */
+        amic64_read_sticks();
+        Sys_JoyPortOnly = 0;
+    }
+    return __real_read_joyport_dig(port);
 }
 
 void vsyncarch_presync(void)                 /* AMIC64_SPLIT times the input part apart from VICE's frame */
@@ -857,7 +901,7 @@ static void amic64_audio_frame(void)
 /* test switches (AmigaDOS variables, read once): AMIC64_FRAMES=n quits after n frames (runs that end
    by themselves, for WinUAE and the A1200), AMIC64_SNAP=n saves the picture at frame n as
    PROGDIR:snap-<n>.png */
-static long test_frames = -1, test_snap = -1, rec_secs = -1, test_help = -1, test_save = -1, test_load = -1, test_ffwd = -1, test_stall = -1, test_late = -1;
+static long test_frames = -1, test_snap = -1, rec_secs = -1, test_help = -1, test_save = -1, test_load = -1, test_ffwd = -1, test_stall = -1, test_late = -1, test_late_ms = -1;
 static int test_read = 0, was_warp = 0, tape_fast_was = 0;
 
 /* Power ON (17 Dec 2026): fast tape left on from the last game ends here, before VICE's autostart
@@ -924,13 +968,24 @@ void vsyncarch_postsync(void)
         test_read = 1;
         test_frames = amic64_env("AMIC64_FRAMES");
         test_snap = amic64_env("AMIC64_SNAP");
+        if (amic64_env("AMIC64_STICK") >= 0) {   /* test */
+            stick_reread = (int)amic64_env("AMIC64_STICK");
+        }
+        if (amic64_env("AMIC64_LATEMARGIN") >= 0) {   /* test: 0 = no late start (AGA) */
+            Sys_LateMarginUs = Sys_LateAgaUs = amic64_env("AMIC64_LATEMARGIN");
+        }
         rec_secs = amic64_env("AMIC64_REC");
         test_help = amic64_env("AMIC64_HELPAT");   /* test: press Help at this frame (the menu, for remote checks) */
         test_stall = amic64_env("AMIC64_STALLTEST");
         test_late = amic64_env("AMIC64_LATETEST");   /* test: 25 ms lost every this many frames (AGA lateness) */
+        test_late_ms = amic64_env("AMIC64_LATEMS");   /* or this many ms */
         if (amic64_env("AMIC64_AUDIT") > 0) {
             Sys_Audit = 2;                   /* test: AGA screen memory checked after each picture left out */
         }
+        if (amic64_env("AMIC64_FLIPLINE") >= 0) {   /* test: 0 = AGA paced by the VBlank, as 1.2.4 */
+            Sys_FlipLine = amic64_env("AMIC64_FLIPLINE") > 0;
+        }
+        Sys_FlipDiag = amic64_env("AMIC64_FLIPDIAG") > 0;
         test_save = amic64_env("AMIC64_SAVEAT");   /* test: save state 1 at this frame */
         test_load = amic64_env("AMIC64_LOADAT");   /* test: load state 1 at this frame */
         test_ffwd = amic64_env("AMIC64_FFWDAT");   /* test: hold F9 (fast-forward) for 250 frames from this frame */
@@ -1125,7 +1180,12 @@ void vsyncarch_postsync(void)
     behind = Sys_WaitFrame();
     busy_t0 = Sys_Micros();
     Sys_StallStage(1);
+    if (disp_open && stick_reread) {
+        keys_read();
+    }
     amic64_read_sticks();                    /* for the frame about to run */
+    stick_more = stick_reread && Sys_PadType != 2 ? STICK_MORE : 0;
+    stick_last = maincpu_clk;
     if (!Sys_RtgActive) {
         Sys_LagSample();                     /* AGA: "lag:" in the log, from here to the picture (on RTG it also drives the late start) */
     }
@@ -1133,7 +1193,7 @@ void vsyncarch_postsync(void)
         while (Sys_Micros() - busy_t0 < 1000000) { }
     }
     if (test_late > 0 && frame_no % test_late == 0) {
-        while (Sys_Micros() - busy_t0 < 25000) { }
+        while (Sys_Micros() - busy_t0 < (test_late_ms > 0 ? (unsigned long)test_late_ms * 1000 : 25000)) { }
     }
     if (frame_no % 50 == 0) {
         Sys_Heartbeat(frame_no, behind);

@@ -3,6 +3,9 @@
  *   type:TEXT  typed at the C64's prompt (_ = Return, ' = a quote)     save:FILE   a state, as AmiC64 saves one
  *   load:FILE  the state, no rejoin (AmiC64 1.2.1)                     load1:FILE  and amic64_drive_rejoin(1)
  *   load0:FILE and amic64_drive_rejoin(0)                              back        amic64_drive_writeback(), as the menu
+ *   wait       Drive 8 Automatic: the virtual drive answers and the true 1541 waits (amic64_autodrive.c)
+ *   loadw:FILE the state and amic64_drive_rejoin(1), then waiting again, as a state saved while waiting is loaded
+ *   swap:FILE  another disk in drive 8 (the game goes on)
  *   cart:FILE  in, with a 512K REU             eject:N     cartridge_detach_image(N): what's left
  *   copy:FILE  the disk image as it is on the PC's disk now            quit */
 #include "vice.h"
@@ -22,8 +25,10 @@
 #include "resources.h"
 
 #include "amic64_drive.h"
+#include "amic64_autodrive.h"
 
 struct video_canvas_s;
+void amic64_fastboot_cancel(void);
 void __real_kvice_frame_canvas(struct video_canvas_s *c);
 
 static char steps[2048], *next;
@@ -48,9 +53,20 @@ static void trap(uint16_t addr, void *data)
         printf("dst: frame %ld save %s: %d, joined %d%s\n", frame, arg, r, amic64_drive_joined(),
                diskunit_context[0]->drives[0]->read_write_mode ? "" : ", writing");
     } else if (!strncmp(what, "load", 4)) {
-        int r = machine_read_snapshot(arg, 0), j = -1;
-        if (what[4]) j = amic64_drive_rejoin(what[4] == '1');
-        printf("dst: frame %ld %s %s: %d, rejoin %d, joined %d\n", frame, what, arg, r, j, amic64_drive_joined());
+        int r, j = -1;
+        if (what[4] == 'w') amic64_drive_writeback();   /* as amic64_ui.c does first */
+        r = machine_read_snapshot(arg, 0);
+        if (what[4]) j = amic64_drive_rejoin(what[4] == '1' || what[4] == 'w');
+        amic64_fastboot_cancel();
+        resources_set_int("TrapDevice8", 0);
+        if (what[4] == 'w') amic64_autodrive_wait();
+        printf("dst: frame %ld %s %s: %d, rejoin %d, joined %d, waiting %d\n", frame, what, arg, r, j, amic64_drive_joined(),
+               amic64_autodrive_waiting());
+    } else if (!strcmp(what, "wait")) {
+        amic64_autodrive_wait();
+        printf("dst: frame %ld wait: %d\n", frame, amic64_autodrive_waiting());
+    } else if (!strcmp(what, "swap")) {
+        printf("dst: frame %ld swap: %d, waiting %d\n", frame, file_system_attach_disk(8, 0, arg), amic64_autodrive_waiting());
     }
 }
 

@@ -48,6 +48,9 @@ unsigned long Sys_ChipClock(void);   /* Paula clock, Hz (PAL 3546895, NTSC 35795
 void Sys_AudioClose(void);
 extern int Sys_AudioAhi;             /* before Sys_AudioOpen: HDMI sound through AHI wanted */
 int  Sys_AudioAhiOn(void);           /* 1: this open went to AHI, 0: Paula */
+extern int Sys_FlipLine;             /* AGA pacing by the line the copper loads the picture's address at (0: by the VBlank) */
+extern int Sys_FlipDiag;             /* test: when each AGA flip reaches the screen */
+extern int Sys_AudioLoud;            /* Sound > Louder: +6 dB (loud.h) */
 extern int Sys_AudioTone;            /* hdmifilt: the sound's low-pass, Paula and HDMI: 0 bright (off), 1 soft, 2 warm (A1200 filter) */
 /* Sound capture (amiga_audrec.c, AmiC64 14 Dec 2026): the core's blocks, the blocks as Paula/AHI gets them,
  * and the order they played in (drops, repeats), kept in memory and written by Sys_AudioRecSave:
@@ -109,6 +112,7 @@ struct SysMenu {
 	int rtg;                 /* RTG screen (experimental, 26 Oct 2026): the emulation (and the menu) on an RTG board's 8-bit screen */
 	int hdmisound;           /* HDMI sound (Nov 2026): on the RTG screen, sound through AHI and emu68hdmi.audio; a setting of the machine, not per game */
 	int hdmifail;            /* host: HDMI sound was asked for but the driver wouldn't open, Paula plays (cleared by a sound change in the menu) */
+	int loud;                /* Sound > Louder (Sys_AudioLoud) */
 	int tone;                /* Sound tone (hdmifilt, 4 Nov 2026), Paula and HDMI: 0 bright (as made), 1 soft, 2 warm (Sys_AudioTone) */
 	int scan;               /* Scanlines on the RTG screen (SYS_SCAN_*, 1.2) */
 	int state_slot;          /* save states (1.4): the slot (1-4) of SYS_MENU_SAVESTATE / SYS_MENU_LOADSTATE */
@@ -121,7 +125,7 @@ struct SysMenu {
 	int pad2;                /* Pad 2 (30 Nov 2026), Amiga port 1 = CPC joystick 2: SYS_PAD2_* */
 #endif
 	/* AmiC64 (15 Dec 2026) */
-	int truedrive;           /* Drive 8: 0 virtual (KERNAL traps, quick), 1 true 1541 */
+	int truedrive;           /* Drive 8: 0 virtual (KERNAL traps, quick), 1 true 1541, 2 automatic (the default) */
 	int sidq;                /* SID quality: 0 high (reSID at 2x, the default), 1 fast reSID, 2 FastSID */
 	int sidchip;             /* SID chip: 0 6581, 1 8580 */
 	int paula14;             /* Paula 14-bit (4 channels), the default */
@@ -307,6 +311,7 @@ int Sys_ParsePad2(const char *v);   /* "NONE" "JOYSTICK" "CD32" "KTRL" (or "CD32
 extern const char *const Sys_Pad2Words[SYS_PAD2_TYPES];   /* NONE JOYSTICK CD32 KTRL */
 #endif
 extern long Sys_LateMarginUs;
+extern long Sys_LateAgaUs;            /* the same for AGA (late_start.h) */
 extern int Sys_LeadUs;              /* LEAD=us: AGA frames start this long before the VBlank the frame before goes up at (-1: default) */
 extern int Sys_Osd, Sys_OsdSkip;     /* OSD: test-mode label in the picture's corner; skip value it shows */
 /* palette entry the host keeps for the label and messages (yellow). 127, not 255 (29 Oct 2026):

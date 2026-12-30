@@ -13,7 +13,8 @@ included: the guide lists the files and their checksums.
 ## What it runs
 
 The classics, and the new games the C64 scene is still putting out. Disks, tapes, cartridges
-(OneLoad64 included) and programs; True 1541 for fast loaders and copy-protected disks.
+(OneLoad64 included) and programs. Most disks load in seconds, and a whole 1541 drive takes over by itself
+when a game needs one for its own fast loader or copy protection.
 
 **Classics**
 
@@ -50,7 +51,8 @@ Screenshots from VICE's x64, the core AmiC64 runs. Games are their makers' own; 
 ## Layout
 
 - `src/amic64`: the emulator's Amiga side (start-up, menu actions, display and sound hooks, save
-  states, disk images in RAM).
+  states, disk images in RAM). `amic64_autodrive.c` is the Automatic drive: the true 1541 waits behind the virtual
+  drive and takes over at the first command only a real one can answer.
 - `src/amiga`: the Amiga layer (display, sound, menu, pads), from Arnold for Amiga. See
   `src/amiga/SOURCE.txt`.
 - `tools/phase2/amiga`: the CMake build for the Amiga.
@@ -66,8 +68,8 @@ Screenshots from VICE's x64, the core AmiC64 runs. Games are their makers' own; 
   envelope on the one-cycle model's time, and fixes for ENV3, 8580 writes and save states, applied the
   same way. `tools/sid/fir27.py` makes the filter that goes with it. It also cuts the work a sample
   takes, with the same output.
-- `tools/leadsim`: a PC model of the AGA frame pacing, using the same rule file as AmiC64
-  (`src/amiga/lead_drop.h`).
+- `tools/leadsim`: a PC model of the AGA frame pacing, using the same rule files as AmiC64
+  (`src/amiga/lead_drop.h` and `src/amiga/late_start.h`).
 - `tools/phase2/hotloop.py`: a cheaper 6510 loop and VIC-II register paths, applied the same way
   (`AMIC64_HOTLOOP`, off by default, on in releases).
 - `tools/phase2/amiga/profile.txz`: branch counts from real runs, which GCC uses to lay out the

@@ -29,7 +29,7 @@
 #include <stdarg.h>
 
 unsigned long __stack = 256 * 1024;   /* libnix: enlarge the stack at start */
-static const char ver[] __attribute__((used)) = "AmiC64 1.2.4 (VICE 3.10; Amiga layer from Arnold 2.2), GPL-2.0";
+static const char ver[] __attribute__((used)) = "AmiC64 1.3 (VICE 3.10; Amiga layer from Arnold 2.2), GPL-2.0";
 
 /* ---- diagnostic log ----
  * Buffered (15 Dec 2026): with the drawer on the NAS every flushed line was a network write of
@@ -183,6 +183,7 @@ static int flipped;               /* a ChangeScreenBuffer of this screen succeed
 static int CW, CH;                /* chunky size */
 static int SW, SH;                /* screen size (<= chunky) */
 static int XOFF, YOFF;            /* centring of the screen in the chunky buffer */
+static int side_cut;              /* AGA: pixels of the screen beyond the overscan window, each side */
 /* Per chunky line, bit b set = buffer b still has to be converted. Lines are
  * marked by the core as it copies a changed line (Render_LineChangedHook); this
  * replaced a per-buffer shadow copy and a full-screen compare every frame,
@@ -197,7 +198,7 @@ static int pal_dirty, pal_dirty_all, pal_lo, pal_hi;
 /* heartbeat counters (15 Oct 2026: SKIP=0 freezes on the A1200 PiStorm) */
 static unsigned long hb_safe_waits, hb_refused, hb_reuse_waits;
 static int hb_log_waits; static void hb_log(const char *fmt, ...); static void hb_dump(void); static int line_planes4(const unsigned char *src); static void bpu_fit(int next); static void bpu_reset(void); static void bpu_audit(void);   /* agaperf (end of file): heartbeat ring; displayed planes fitted to the picture */
-static int lead_flip_wait(void); static void beam_measure(void);   /* frame lead (sonic16 AGA, by Sys_WaitFrame) */
+static int lead_flip_wait(void); static unsigned long lead_flip_period(void); static void beam_measure(void);   /* frame lead (sonic16 AGA, by Sys_WaitFrame) */
 int Sys_PalAll;   /* PALALL argument (15 Oct 2026: GnG colour scramble test on the A1200) */
 int Sys_AllLines, Sys_SafeFlip;   /* ALLLINES / SAFEFLIP (17 Oct 2026: torn frames on the A1200) */
 static void light_pens(void);   /* AmiC64 drive light: its two pens (below) */
@@ -559,6 +560,42 @@ static void audit_copper(void)
 			return;
 		}
 	}
+}
+
+/* AMIC64_FLIPDIAG (30 Dec 2026): when a flip reaches the copper list, and so when the picture really goes up. The
+ * copper waits for line 34, loads 512 colours and then the plane pointers, at about line 43: a flip that is in the
+ * list before that shows in this refresh, not the next, and one that comes before the last one was loaded replaces it. */
+int Sys_FlipDiag;
+static struct { unsigned long n, in_list, not_yet, early, lost, us_sum, us_max, lines[8]; } fd;
+static unsigned long fd_vb, fd_t0, fd_up;      /* the VBCounter value the last picture went (or goes) up at */
+static int beam_y(void);
+static unsigned long vb_count(void);
+static int load_line;
+static void flip_diag(int next, int after)
+{
+	static UWORD *e0;
+	static UWORD *list;
+	struct View *v = GfxBase->ActiView;
+	struct cprlist *c = v ? v->LOFCprList : NULL;
+	unsigned long d;
+	int l, n;
+	if (!c || !c->start) return;
+	if (list != c->start || !e0 || e0[0] != 0x00e0) {
+		UWORD *w = c->start;
+		list = w; e0 = NULL;
+		for (n = 0; n < c->MaxCount; n++, w += 2) if (w[0] == 0x00e0) { e0 = w; break; }
+		if (!e0) return;
+	}
+	if (!after) { fd_t0 = Sys_Micros(); return; }
+	d = Sys_Micros() - fd_t0;
+	do { fd_vb = vb_count(); l = beam_y(); } while (vb_count() != fd_vb);
+	fd.n++; fd.us_sum += d; if (d > fd.us_max) fd.us_max = d;
+	if (((ULONG)((volatile UWORD *)e0)[1] << 16 | ((volatile UWORD *)e0)[3]) == (ULONG)sb[next]->sb_BitMap->Planes[0]) fd.in_list++; else fd.not_yet++;
+	fd.lines[l < 8 ? 0 : l < 20 ? 1 : l < 34 ? 2 : l < 42 ? 3 : l < 46 ? 4 : l < 100 ? 5 : l < 250 ? 6 : 7]++;
+	{ unsigned long up = l < load_line && l >= 1 ? fd_vb : fd_vb + 1;
+	  if (up == fd_vb) fd.early++;
+	  if (fd_up == up) fd.lost++;                 /* the one before never showed */
+	  fd_up = up; }
 }
 
 #ifdef VSHIFT
@@ -1202,6 +1239,7 @@ int Sys_OpenDisplay(int cw, int ch, int hires)
 		(int)rect.MinX, (int)rect.MinY, (int)rect.MaxX, (int)rect.MaxY, SW, SH, cw, ch, (unsigned long)AvailMem(MEMF_CHIP));
 	XOFF = (cw - SW) / 2;
 	YOFF = (ch - SH) / 2;
+	side_cut = SW > rw ? (SW - rw + 1) / 2 : 0;
 #ifdef YOFF7   /* opt-in: moves every PAL picture (Sonic too) up one line */
 	/* PAL 256-line screen (21 Oct 2026): the usual full-height Plus picture
 	 * (Sonic GX, Bomb Jack GX, Goldorak, Frogger, Picrocs ...) is drawn on
@@ -1511,10 +1549,17 @@ static void light_pens(void)
 	pal32[1 + SYS_LIGHT_PEN * 3] = 0xFFFFFFFF; pal32[2 + SYS_LIGHT_PEN * 3] = 0x30303030; pal32[3 + SYS_LIGHT_PEN * 3] = 0x20202020;
 	pal32[1 + SYS_TAPE_PEN * 3] = 0x30303030; pal32[2 + SYS_TAPE_PEN * 3] = 0xE0E0E0E0; pal32[3 + SYS_TAPE_PEN * 3] = 0x30303030;
 }
+/* the part of the frame that can be seen: a wide AGA picture (384) is wider than the overscan window (362 on
+ * PAL), and the message and lights lost 3 pixels each to its edges (A1200, 30 Dec 2026) */
+static void shown_part(int *vx, int *vy, int *vw, int *vh)
+{
+	if (Sys_RtgActive) { *vx = (int)rtg_o.vis_x; *vy = (int)rtg_o.vis_y; *vw = (int)rtg_o.vis_w; *vh = (int)rtg_o.vis_h; }
+	else { *vx = XOFF + side_cut; *vy = YOFF; *vw = SW - 2 * side_cut; *vh = SH; }
+}
 static void light_box(int *x0, int *y0)
 {
-	int vx = Sys_RtgActive ? (int)rtg_o.vis_x : XOFF, vy = Sys_RtgActive ? (int)rtg_o.vis_y : YOFF;
-	int vw = Sys_RtgActive ? (int)rtg_o.vis_w : SW, vh = Sys_RtgActive ? (int)rtg_o.vis_h : SH;
+	int vx, vy, vw, vh;
+	shown_part(&vx, &vy, &vw, &vh);
 	*x0 = vx + vw - 8 - (2 * LIGHT_W + 6);   /* the tape light, then the disk light at the right */
 	*y0 = vy + vh - 6 - LIGHT_H;
 }
@@ -1539,8 +1584,9 @@ static void light_draw(unsigned char *frame, int pitch)
 }
 static const unsigned char *osd_compose(const unsigned char *chunky, int pitch)
 {
-	int x0, y0, x, y, lit;
+	int x0, y0, x, y, lit, vx, vy, vw, vh;
 	long need = (long)pitch * CH;
+	shown_part(&vx, &vy, &vw, &vh);
 	if (Sys_LightCheck) light_on[SYS_LIGHT_DISK] = 1;
 	lit = Sys_DriveLight && (light_on[0] || light_on[1]);
 	if (lit || light_was) {                  /* lit, or just gone out: its rows from this frame */
@@ -1550,15 +1596,15 @@ static const unsigned char *osd_compose(const unsigned char *chunky, int pitch)
 		light_was = lit;
 	}
 	if (osd_text[0]) {
-		x0 = (Sys_RtgActive ? (int)rtg_o.vis_x : XOFF) + 8;
-		y0 = (Sys_RtgActive ? (int)rtg_o.vis_y : YOFF) + 6;
+		x0 = vx + 8;
+		y0 = vy + 6;
 		for (y = y0 - 2; y < y0 + (osd_old_h > osd_h ? osd_old_h : osd_h) + 2; y++) Sys_MarkLineDirty(y);
 		osd_old_h = 0;
 		if (!osd_hold && Sys_Micros() - osd_start >= 2000000UL) osd_text[0] = 0;   /* ended: the rows from the clean frame */
 	}
 	if (!osd_text[0] && !lit) { osd_copy_ok = 0; return chunky; }   /* the copy goes stale from here */
-	x0 = (Sys_RtgActive ? (int)rtg_o.vis_x : XOFF) + 8;
-	y0 = (Sys_RtgActive ? (int)rtg_o.vis_y : YOFF) + 6;
+	x0 = vx + 8;
+	y0 = vy + 6;
 	if (osd_copy_len < need) {
 		if (osd_copy) FreeVec(osd_copy);
 		osd_copy = AllocVec(need, MEMF_ANY);
@@ -1817,16 +1863,18 @@ void Sys_ShowFrame(const unsigned char *chunky, int pitch)
 		else { WaitPort(dispport); collect_disp(); }
 	}
 	if (lead_flip_wait()) { frames++; t1 = Sys_Micros(); Sys_Perf.wait_us += t1 - t0; Sys_Perf.wait_disp_us += t1 - t0; return; }
-	bpu_fit(next); Sys_Perf.flip_vb = GfxBase->VBCounter; Sys_Perf.flip_beam = ((custom.vposr & 1) << 8) | (custom.vhposr >> 8); if (!ChangeScreenBuffer(scr, sb[next])) hb_refused++;
+	bpu_fit(next); Sys_Perf.flip_vb = lead_flip_period(); Sys_Perf.flip_beam = ((custom.vposr & 1) << 8) | (custom.vhposr >> 8); if (Sys_FlipDiag) flip_diag(next, 0); if (!ChangeScreenBuffer(scr, sb[next])) hb_refused++;
 	else {
 #ifndef NO_LAGLOG
-		{	/* lag18: shown from the next VBlank: the flip's line + the lines left of this frame */
+		{	/* lag18: shown from where the copper loads the plane pointers next (30 Dec 2026; the next VBlank before) */
 			int bl = beam_lines >= 200 ? beam_lines : 313;
 			unsigned long lu = (Sys_DisplayFrameUs > 10000 && Sys_DisplayFrameUs < 40000 ? Sys_DisplayFrameUs : 20000) / bl;
-			long left = bl - (long)Sys_Perf.flip_beam;
+			long left = load_line - (long)Sys_Perf.flip_beam;   /* to where the copper picks the picture up */
+			if (left <= 0) left += bl;
 			if (lag_ts) lag_add(Sys_Micros() + (unsigned long)(left > 0 ? left : 0) * lu - lag_ts);
 		}
 #endif
+		if (Sys_FlipDiag) flip_diag(next, 1);
 		safe_for[next] = shown;          /* this change's SafeMessage frees the old one */
 		buf_safe[shown] = 0;
 		buf_safe[next] = 0;
@@ -1912,6 +1960,38 @@ static unsigned long lead_tgt;        /* VBCounter at which the frame just made 
 static unsigned long lead_frames, lead_late, lead_flip_waits;
 /* volatile reads: struct Custom and GfxBase->VBCounter are not volatile in the NDK, so a wait loop on
  * them was compiled to read once and spin for ever (the A1200 hung in beam_now, 3 Nov 2026) */
+
+/* Where a flip counts (30 Dec 2026). ChangeScreenBuffer puts the new plane pointers into the copper list at once, and
+ * the copper loads them just above the picture (line 43 of a PAL screen: it waits for line 34, then sets 512 colours).
+ * So a picture flipped in the lines before that is on show in the same refresh. Until now the pacing went by the
+ * VBlank, 2.7 ms before: it took such a picture for one of the next refresh, so quick games went back and forth
+ * between the two. Now a refresh runs from this line to the next one's (beam_now), and no flip is made in the few
+ * lines around it, where the copper could load half of the old pointers and half of the new. */
+#define FLIP_BEFORE 4                 /* lines: a flip takes 150 us, 2 to 3 lines */
+#define FLIP_AFTER 2
+int Sys_FlipLine = 1;                 /* AMIC64_FLIPLINE=0 (test): by the VBlank, as 1.2.4 */
+static int load_line;                 /* the line it loads them at (0: not known) */
+static UWORD *load_list;
+static int beam_lines;
+static void load_find(void)
+{
+	struct View *v = GfxBase->ActiView;
+	struct cprlist *c = v ? v->LOFCprList : NULL;
+	UWORD *w;
+	int n, from = 0, at = 0;
+	if (!c || !c->start || c->start == load_list || v->SHFCprList) return;
+	for (w = c->start, n = 0; n < c->MaxCount; n++, w += 2) {
+		if (w[0] == 0xffff && w[1] == 0xfffe) return;                       /* no planes in it: not ours */
+		if ((w[0] & 1) && !(w[1] & 1)) { from = n; at = w[0] >> 8; }        /* WAIT */
+		else if (w[0] == 0x00e0) break;
+	}
+	if (n >= c->MaxCount) return;
+	load_list = c->start;
+	n = at + (n - from) / 56;             /* a MOVE takes 4 of the 227 colour clocks of a line */
+	if (n != load_line) Sys_Log("pacing: the copper loads the picture's address at line %d", n);
+	load_line = n > 12 && n < 100 ? n : 0;
+}
+static int flip_dead(void) { return Sys_FlipLine && load_line ? load_line - FLIP_BEFORE : 0; }
 static int beam_y(void) { return ((*(volatile UWORD *)&custom.vposr & 1) << 8) | (*(volatile UWORD *)&custom.vhposr >> 8); }
 static unsigned long vb_count(void) { return *(volatile ULONG *)&GfxBase->VBCounter; }
 static void beam_measure(void)
@@ -1934,13 +2014,26 @@ static int lead_us(void)
  * after line 0, so the first lines are left to pass (at most half a millisecond) */
 static void beam_now(unsigned long *vb, int *y)
 {
+	int from = flip_dead();
 	for (;;) {
 		unsigned long v;
 		int l;
 		while (beam_y() < 8) ;
 		v = vb_count(); l = beam_y();
-		if (l >= 8 && vb_count() == v) { *vb = v; *y = l; return; }
+		if (l >= 8 && vb_count() == v) {
+			l -= from;                       /* the refresh that starts at that line (see load_find) */
+			if (l < 0) { v--; l += beam_lines; }
+			*vb = v; *y = l; return;
+		}
 	}
+}
+static unsigned long lead_flip_period(void)
+{
+	unsigned long vb;
+	int y;
+	if (!lead_us()) return vb_count();
+	beam_now(&vb, &y);
+	return vb;
 }
 /* before a flip: the frame flipped last must be on the screen (its VBlank passed). 1: leave this picture out
  * instead, to get back on time (lead_drop.h): as for a refused flip, its lines are in the buffer the next
@@ -1963,30 +2056,51 @@ static int lead_flip_wait(void)
 		audit_left = 3;
 		return 1;
 	}
-	if (waits) { lead_flip_waits++; t0 = Sys_Micros(); WaitTOF(); Sys_FlipWaitUs += Sys_Micros() - t0; }
+	t0 = Sys_Micros();
+	if (waits) {
+		lead_flip_waits++;
+		if (!flip_dead()) WaitTOF();
+		else while (vb == Sys_Perf.flip_vb) {
+			timer_delay((unsigned long)(beam_lines - y + 1) * (Sys_DisplayFrameUs / beam_lines));
+			beam_now(&vb, &y);
+		}
+		Sys_FlipWaitUs += Sys_Micros() - t0;
+	}
+	if (flip_dead()) while (beam_y() >= flip_dead() && beam_y() < load_line + FLIP_AFTER) ;
 	return 0;
 }
+#include "late_start.h"                /* the lead follows the work (30 Dec 2026) */
+static LateStart late_start;
+long Sys_LateAgaUs = 3000;            /* its margin (0: no late start); RTG has its own, Sys_LateMarginUs */
+static unsigned long lead_started;    /* when the frame just made began (Sys_Micros) */
 /* Sys_WaitFrame's VBlank pacing with a lead: the behind time, as there */
 static long lead_wait(int lead)
 {
-	unsigned long vb, line_us = Sys_DisplayFrameUs / beam_lines;
+	unsigned long vb, line_us = Sys_DisplayFrameUs / beam_lines, work = Sys_Micros() - lead_started;
 	long rem;
 	int y;
+	load_find();
 	beam_now(&vb, &y);
 	lead_was_late = 1;
+	work = work < 200000 && work > Sys_FlipWaitUs ? work - Sys_FlipWaitUs : 0;   /* 0: the menu, a pause */
 	if (lead_tgt && (long)(vb - lead_tgt) > 10) {   /* more than 10 frames behind (a slow machine): */
 		rem = (long)(vb - lead_tgt) * (long)Sys_DisplayFrameUs;   /* start again from the next VBlank, */
 		lead_tgt = vb + 2; lead_late++; Sys_Perf.late_frames++;   /* no wait, still behind for the skip */
 		return rem;
 	}
-	if (!lead_tgt || (long)(lead_tgt - vb) > 2) lead_tgt = vb + 1;   /* (re)start */
+	if (!lead_tgt || (long)(lead_tgt - vb) > 2) { lead_tgt = vb + 1; late_start_reset(&late_start); }   /* (re)start */
 	if (!lead_frames++) Sys_Log("pacing: frames start %d us before the VBlank the frame before goes up at (%d lines of %lu us)", lead, beam_lines, line_us);
 	/* us until the VBlank lead_tgt (negative: past it, so the frame just made missed it) */
 	rem = (long)(lead_tgt - vb) * (long)Sys_DisplayFrameUs - (long)y * (long)line_us;
 	lead_tgt++;   /* the next frame's */
-	if (rem < 0) { lead_late++; Sys_Perf.late_frames++; return -rem; }
+	/* the full lead was from the VBlank, and the flips had until the copper's line all the same: as long as that still */
+	if (flip_dead()) lead += flip_dead() * (int)line_us;
+	lead = (int)late_start_step(&late_start, lead, rem < 0, work, (long)Sys_DisplayFrameUs, Sys_LateAgaUs);
+	if (rem < 0 && late_start.on && late_start.fits) lead_drop.now = 1;   /* an odd slow frame: back on time at once */
+	if (rem < 0) { lead_late++; Sys_Perf.late_frames++; lead_started = Sys_Micros(); return -rem; }
 	lead_was_late = 0;
 	if (rem - lead > 500) timer_delay((unsigned long)(rem - lead));
+	lead_started = Sys_Micros();
 	return 0;
 }
 
@@ -2178,7 +2292,12 @@ void Sys_TimerClose(void)
 {
 	if (lock_frames) Sys_Log("pacing: %lu frames timed to the HDMI refresh, %lu moved more than 1 ms", lock_frames, lock_snaps);
 	if (Sys_Audit) Sys_Log("audit: %lu pictures read back, %lu wrong", Sys_Perf.audit_frames, Sys_Perf.audit_bad_frames);
+	if (fd.n) {
+		Sys_Log("flips: %lu, %lu in the copper list at once, %lu not; %lu us each, %lu at most", fd.n, fd.in_list, fd.not_yet, fd.us_sum / fd.n, fd.us_max);
+		Sys_Log("flips: %lu show in the same refresh, %lu replaced one that never showed; by line 1-7 %lu, 8-19 %lu, 20-33 %lu, 34-41 %lu, 42-45 %lu, 46-99 %lu, 100-249 %lu, 250- %lu", fd.early, fd.lost, fd.lines[0], fd.lines[1], fd.lines[2], fd.lines[3], fd.lines[4], fd.lines[5], fd.lines[6], fd.lines[7]);
+	}
 	if (lead_frames) Sys_Log("pacing: %lu frames with a lead, %lu missed their VBlank, %lu flips waited for the one before, %lu pictures left out", lead_frames, lead_late, lead_flip_waits, lead_drops);
+	if (late_start.frames) Sys_Log("pacing: late start: frames began %ld us before the VBlank on average, %ld at the least, %ld odd slow frames", (long)(late_start.sum / late_start.frames), late_start.min_lead, late_start.odd);
 	if (Sys_Perf.lag_n) Sys_Log("lag: stick sample to picture avg %lu min %lu max %lu us over %lu frames, %lu over a display period",
 		Sys_Perf.lag_sum / Sys_Perf.lag_n, Sys_Perf.lag_min, Sys_Perf.lag_max, Sys_Perf.lag_n, Sys_Perf.lag_over);
 	if (Sys_Perf.ls_n) Sys_Log("lag: late start in %lu frames, offset avg %lu max %lu us after the blank, work max %lu us, %lu holds",

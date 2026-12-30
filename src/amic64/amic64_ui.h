@@ -20,6 +20,9 @@ int  amic64_host_resume(void);               /* after it: opened again with the 
 void amic64_quit(int rc);
 void amic64_fastboot_arm(void);              /* amic64_autostart.c: fast first load with the True 1541 */
 void amic64_fastboot_poll(void);
+void amic64_autodrive_wait(void);            /* Drive 8 Automatic: the virtual drive answers, the true 1541 waits */
+int  amic64_autodrive_waiting(void);
+void amic64_autodrive_handover(void);        /* the true 1541 answers */
 void amic64_tape_reset(void);              /* amic64_status.c: Power ON forgets the last tape */
 void amic64_fasttape_reset(void);          /* amic64_host.c: Power ON ends fast tape */
 int  amic64_tape_moving(void);              /* amic64_status.c: the tape is playing (fast tape) */

@@ -1,5 +1,5 @@
-AmiC64 for Amiga 1.2.4 (29.12.2026)
-===================================
+AmiC64 for Amiga 1.3 (30.12.2026)
+=================================
 Commodore 64 emulator for AGA and RTG Amigas, built on VICE 3.10.
 VICE (c) the VICE team; Amiga version by z00p. GPL-2.0 (see COPYING).
 It needs a PiStorm with Emu68, or WinUAE with its JIT: a real 68060 is
@@ -20,12 +20,11 @@ Before the first start: the ROMs
     C64/kernal-901227-03.bin                    8192 bytes   needed
     C64/basic-901226-01.bin                     8192 bytes   needed
     C64/chargen-901225-01.bin                   4096 bytes   needed
-    DRIVES/dos1541ii-251968-03.bin             16384 bytes   for True 1541
+    DRIVES/dos1541ii-251968-03.bin             16384 bytes   for a real 1541
     DRIVES/dos1541-325302-01+901229-05.bin     16384 bytes   or this one
 
-  The quick virtual drive (the default) only needs the three C64 ROMs. Games
-  with fast loaders or copy protection want the True 1541, which needs one of
-  the two drive ROMs.
+  The three C64 ROMs are enough for most games. Games with fast loaders or
+  copy protection need a real 1541, so add one of the two drive ROMs as well.
 
   The same ROMs turn up under other names (kernal.rom, 901227-03.u4, basic,
   chargen and so on). Whatever they're called, the right ones have these
@@ -103,17 +102,20 @@ The menu
   Project   insert disks, tapes, cartridges and programs, swap disks, rewind
             the tape, eject all, screenshot, save states, Save Prefs, Save
             for game, Forget for game, Quit
-  Options   C64 model (C64 or C64C, PAL or NTSC), Drive 8 (Virtual or True
-            1541), Fast first load, Fast tape, RAM expansion, Write disks
-            back, PAL/NTSC from GameBase64, Import GameBase64
-  Sound     sound on/off, SID quality and chip, tone, Paula 14-bit, Paula or
-            AHI output and the AHI mode
+  Options   C64 model (C64 or C64C, PAL or NTSC), Drive 8 (Automatic,
+            Virtual or True 1541), Fast first load, Fast tape, RAM
+            expansion, Write disks back, PAL/NTSC from GameBase64,
+            Import GameBase64
+  Sound     sound on/off, SID quality and chip, tone, Louder, Paula 14-bit,
+            Paula or AHI output and the AHI mode
   Controls  keyboard as joystick, swap joystick ports, Pad 1 and Pad 2, USB
             pads, mouse (paddles or 1351), key maps and the key map editor
   Display   video mode, RTG mode, RTG scanlines, palette, drive light
   Save Prefs writes the settings to the icon's own file (AGA or RTG). Save
   for game keeps them for that game only, in the Game Prefs drawer; Forget
   for game deletes them again.
+  Anything you change in the menu counts for the game you start from it,
+  even if that game has settings of its own.
 
   On a widescreen RTG mode the big menu fills the whole width. For the
   old 4:3 layout, add the line menu=4:3 to the RTG settings file, or the
@@ -149,10 +151,15 @@ PAL or NTSC
   don't pass it on (their licence).
 
 Drive 8
-  Virtual (fast loading) loads most games in seconds. True 1541 is a whole
-  1541 drive, as on the real machine: fast loaders and copy-protected disks
-  need it, and loading takes as long as it did on a C64 (minutes, for some).
-  Save for game can keep True 1541 for just the games that need it.
+  Automatic loads in seconds, and when a game needs a real 1541 (for its own
+  fast loader, say) a whole 1541 drive takes over by itself: "True 1541" comes
+  up on the screen for a moment. Protected .g64 originals get the whole 1541
+  from the start. It needs one of the two drive ROMs; without one, AmiC64
+  only has the virtual drive.
+  Virtual (fast) never switches: most games load in seconds, but a few don't
+  work. True 1541 is the whole drive all the time, and loading takes as long
+  as it did on a C64 (minutes, for some). A few games load quicker with
+  Virtual than with Automatic. Save for game keeps the choice for that game.
   Fast first load (Options, on by default): with True 1541 and a .d64 disk,
   the game's first file comes in at once and the True 1541 takes over
   straight after, so the game's own loader still works. It cuts a minute or
@@ -218,7 +225,8 @@ Sound
   a real SID; Fast and FastSID use less of the CPU. SID chip: 6581 (the
   C64's, which most games were written for) or 8580 (the C64C's). Paula
   14-bit uses all four Paula channels for much less hiss. Sound tone: Bright,
-  Soft or Warm (like an A1200's filter).
+  Soft or Warm (like an A1200's filter). Louder doubles the level (+6 dB); it's
+  on unless you untick it.
   AHI: Sound Output > AHI sends the sound through AHI instead of Paula, for
   example to the PiStorm's HDMI. On the AGA screen you'll only hear it if the
   AGA picture goes out over the PiStorm's HDMI too; AmiC64 warns about that.
@@ -248,10 +256,6 @@ Known issues
                 notes what was going on.
   RTG           Now and then the picture may tear. Press Help, then
                 Continue: AmiC64 measures the screen again.
-  Settings      If the game you're playing has its own saved settings (the
-                menu says "+game"), a setting you change for the next game
-                goes back at Power ON. Press Help once the next game is
-                running, change it there and press Power ON again.
   Disks         .nib disk images aren't supported (VICE can't read them);
                 convert them to .g64 first.
   Network       Starting AmiC64 straight from a network share (SMB) once
@@ -270,6 +274,19 @@ Licence
   GPL-2.0, as VICE (see COPYING). The source is on GitHub (z00p/AmiC64).
 
 History
+  1.3 (30.12.2026)  Drive 8 has a new setting, Automatic: quick loading,
+                         and a whole 1541 takes over by itself when a game
+                         needs one. New setups start with it. If you're
+                         updating, your saved settings stay as they are, so
+                         pick it in the menu and Save Prefs. Louder (Sound
+                         menu) doubles the sound level. It's on by default,
+                         also if you're updating. The controls answer sooner:
+                         on AGA, about 6 ms on average from pad to picture.
+                         A setting changed in the menu now counts for the
+                         game you start, even if the game has its own. Fixed:
+                         on AGA, one long hitch could leave the picture
+                         behind the joystick for up to half a minute, and the
+                         edge of messages and the drive light was cut off.
   1.2.4 (29.12.2026)  AGA: if one frame ran late, the picture could stay up
                          to a frame behind the joystick until you opened the
                          menu. Now it catches up after about a second (in

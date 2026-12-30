@@ -177,13 +177,16 @@ endif()
 # x64-app: x64 with AmiC64's own link-time change to VICE (src/amic64/amic64_autostart.c: autostart looks
 # once a raster line), for PC checks of what AmiC64 runs (tools/phase2/drive_regress.sh)
 emu(x64-app cfg vicii ${VICE_COMMON_SRC} ${VICE_X64_SRC} ${CMAKE_CURRENT_SOURCE_DIR}/../../src/amic64/amic64_autostart.c
-	${CMAKE_CURRENT_SOURCE_DIR}/../../src/amic64/amic64_drive.c)
-target_link_options(x64-app PRIVATE -Wl,--wrap=autostart_advance -Wl,--wrap=vsync_do_vsync)
+	${CMAKE_CURRENT_SOURCE_DIR}/../../src/amic64/amic64_drive.c ${CMAKE_CURRENT_SOURCE_DIR}/../../src/amic64/amic64_autodrive.c)
+target_link_options(x64-app PRIVATE -Wl,--wrap=autostart_advance -Wl,--wrap=vsync_do_vsync
+	-Wl,--wrap=vdrive_command_execute -Wl,--wrap=serial_iec_bus_open -Wl,--wrap=serial_iec_bus_write -Wl,--wrap=serial_trap_attention -Wl,--wrap=serial_trap_send -Wl,--wrap=serial_trap_receive -Wl,--wrap=kvice_frame_checksum)
 # x64-drvtest: x64-app with a script of its own (drive_state_test.c): disk saves before and after state loads
 emu(x64-drvtest cfg vicii ${VICE_COMMON_SRC} ${VICE_X64_SRC} ${CMAKE_CURRENT_SOURCE_DIR}/../../src/amic64/amic64_autostart.c
-	${CMAKE_CURRENT_SOURCE_DIR}/../../src/amic64/amic64_drive.c ${CMAKE_CURRENT_SOURCE_DIR}/drive_state_test.c)
+	${CMAKE_CURRENT_SOURCE_DIR}/../../src/amic64/amic64_drive.c ${CMAKE_CURRENT_SOURCE_DIR}/../../src/amic64/amic64_autodrive.c
+	${CMAKE_CURRENT_SOURCE_DIR}/drive_state_test.c)
 target_include_directories(x64-drvtest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../src/amic64)
-target_link_options(x64-drvtest PRIVATE -Wl,--wrap=autostart_advance -Wl,--wrap=vsync_do_vsync -Wl,--wrap=kvice_frame_canvas)
+target_link_options(x64-drvtest PRIVATE -Wl,--wrap=autostart_advance -Wl,--wrap=vsync_do_vsync -Wl,--wrap=kvice_frame_canvas
+	-Wl,--wrap=vdrive_command_execute -Wl,--wrap=serial_iec_bus_open -Wl,--wrap=serial_iec_bus_write -Wl,--wrap=serial_trap_attention -Wl,--wrap=serial_trap_send -Wl,--wrap=serial_trap_receive -Wl,--wrap=kvice_frame_checksum)
 # AMIC64_ROTX2=ON (test only): the read circuit run twice on demand (src/amic64/amic64_rotx2.c), to check that
 # its modes keep the frame hash
 option(AMIC64_ROTX2 "test: the True 1541 read circuit run twice (AMIC64_ROTX2=s|2)" OFF)

@@ -342,7 +342,7 @@ amic64_sidbox_flags()
 add_executable(AmiC64 ${SHIFT_SRC} ${APP_COMMON} ${VICE_X64_SRC} ${APP_RESID}
 	${AMIC64_SRC_DIR}/amic64/amic64_host.c ${AMIC64_SRC_DIR}/amic64/amic64_main.c
 	${AMIC64_SRC_DIR}/amic64/amic64_ui.c ${AMIC64_SRC_DIR}/amic64/amic64_status.c ${AMIC64_SRC_DIR}/amic64/amic64_diskcache.c
-	${AMIC64_SRC_DIR}/amic64/amic64_gb64.c ${AMIC64_SRC_DIR}/amic64/amic64_autostart.c
+	${AMIC64_SRC_DIR}/amic64/amic64_gb64.c ${AMIC64_SRC_DIR}/amic64/amic64_autostart.c ${AMIC64_SRC_DIR}/amic64/amic64_autodrive.c
 	${AMIC64_SRC_DIR}/amic64/amic64_drive.c ${AMIC64_SRC_DIR}/amic64/amic64_split.c)
 set_property(TARGET AmiC64 PROPERTY C_STANDARD 11)
 target_include_directories(AmiC64 PRIVATE ${CMAKE_BINARY_DIR}/cfg-resid ${CMAKE_BINARY_DIR}/overlay ${INC_COMMON}
@@ -355,6 +355,8 @@ endif()
 target_compile_options(AmiC64 PRIVATE ${OPT} ${CPUOPT})
 target_link_options(AmiC64 PRIVATE ${CPUOPT} -Wl,--wrap=setvbuf -Wl,--wrap=sysfile_load -Wl,--wrap=fopen -Wl,--wrap=zfile_fopen -Wl,--wrap=zfile_fclose   # amic64_main.c
 	-Wl,--wrap=autostart_advance    # amic64_autostart.c
+	-Wl,--wrap=vdrive_command_execute -Wl,--wrap=serial_iec_bus_open -Wl,--wrap=serial_iec_bus_write -Wl,--wrap=serial_trap_attention -Wl,--wrap=serial_trap_send -Wl,--wrap=serial_trap_receive   # amic64_autodrive.c
+	-Wl,--wrap=read_joyport_dig     # amic64_host.c
 	-Wl,--wrap=alarm_new -Wl,--wrap=tick_now -Wl,--wrap=sound_flush)           # amic64_split.c (AMIC64_SPLIT only)
 target_link_libraries(AmiC64 PRIVATE amigalayer z m ${GCOV_LIB})
 option(AMIC64_DRIVESPLIT "Test builds: AMIC64_SPLIT also times the True 1541 (drivecpu_execute, rotation_rotate_disk)" OFF)

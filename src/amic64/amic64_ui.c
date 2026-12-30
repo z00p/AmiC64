@@ -66,7 +66,8 @@ static char applied[4][SYS_PATH];            /* media VICE has now: cart, disk, 
 static int applied_reu = 0;                  /* the REU VICE has, in KB (0: none) */
 static int saved_paddles;                    /* Mouse as paddles as the prefs file has it (start, Save Prefs) */
 static int applied_paddles = 0;             /* VICE starts with joysticks in both ports, mouse off */
-static int applied_model = -1, applied_sidq = -1, applied_chip = -1, applied_drive = -1, applied_ro = -1;
+static int applied_model = -1, applied_sidq = -1, applied_chip = -1, applied_ro = -1;
+static int applied_drive = -1, drive_tde = -1;    /* Drive 8 as set, and whether the true 1541 is on */
 static char game_name[64];                   /* the game whose prefs apply (Games/<name>.prefs) */
 static char state_game[64] = "BASIC";        /* the game the save states are for (set at Power ON) */
 
@@ -79,13 +80,52 @@ static const char *const palette_words[3] = { "vice", "colodore", "pepto" };
 
 static void copy_settings(struct SysMenu *d, const struct SysMenu *s)
 {
-    d->sound = s->sound; d->tone = s->tone; d->paula14 = s->paula14; d->sidq = s->sidq; d->sidchip = s->sidchip;
+    d->sound = s->sound; d->tone = s->tone; d->loud = s->loud; d->paula14 = s->paula14; d->sidq = s->sidq; d->sidchip = s->sidchip;
     d->model = s->model; d->truedrive = s->truedrive; d->diskwrite = s->diskwrite; d->joykeys = s->joykeys;
     d->swapports = s->swapports; d->pad = s->pad; d->pad2 = s->pad2; d->usbpads = s->usbpads; d->video = s->video;
     d->scan = s->scan; d->ahiout = s->ahiout; d->ahimode = s->ahimode; d->drivelight = s->drivelight;
     d->reu = s->reu; d->autovideo = s->autovideo; d->fasttape = s->fasttape; d->fastload = s->fastload; d->palette = s->palette; d->paddles = s->paddles;
     d->rtgpref = s->rtgpref;
     strcpy(d->remap, s->remap);
+}
+
+/* Picked by hand (30 Dec 2026): what the user changed in the menu beats the game's own prefs at Power ON. Drive
+ * set to Automatic came back as True 1541 without a word, as the game's prefs said so. The picks of a visit to
+ * the menu are for the game that's started from it, and stay with that game until another one is started. The
+ * game's prefs file isn't touched. */
+#define PICKS(X) X(sound) X(tone) X(loud) X(paula14) X(sidq) X(sidchip) X(model) X(truedrive) X(diskwrite) X(joykeys) \
+    X(swapports) X(pad) X(pad2) X(usbpads) X(video) X(scan) X(ahiout) X(ahimode) X(drivelight) X(reu) X(autovideo) \
+    X(fasttape) X(fastload) X(palette) X(paddles) X(rtgpref)
+#define X(f) PICK_##f,
+enum { PICKS(X) PICK_remap };
+#undef X
+#define PICK(f) (1UL << PICK_##f)
+static struct SysMenu shown;                 /* the settings as the menu opened */
+static struct SysMenu picked;                /* the values picked, and which: in this visit, and for the game */
+static unsigned long picks_visit, picks_game;
+
+static void picks_open(void)
+{
+    shown = amic64_menu;
+    shown.rtgpref = Sys_RtgModePref;
+    picks_visit = 0;
+}
+
+static void picks_note(void)
+{
+    const struct SysMenu *m = &amic64_menu;
+#define X(f) if (m->f != shown.f) { picked.f = m->f; picks_visit |= PICK(f); }
+    PICKS(X)
+#undef X
+    if (strcmp(m->remap, shown.remap)) { strcpy(picked.remap, m->remap); picks_visit |= PICK(remap); }
+}
+
+static void picks_put(struct SysMenu *d, unsigned long which)
+{
+#define X(f) if (which & PICK(f)) d->f = picked.f;
+    PICKS(X)
+#undef X
+    if (which & PICK(remap)) strcpy(d->remap, picked.remap);
 }
 
 /* the RTG play mode these settings ask for, if it isn't the one in use (a game's own prefs have one too:
@@ -103,7 +143,8 @@ static void defaults(struct SysMenu *m)
 {
     memset(m, 0, sizeof *m);
     m->sound = 1; m->tone = 0; m->paula14 = 1; m->sidq = 0; m->sidchip = 0;   /* the tested default, 15 Dec 2026 */
-    m->model = SYS_MODEL_C64; m->truedrive = 0; m->diskwrite = 1; m->running_model = -1;
+    m->loud = 1;         /* Louder: on (z00p on the A1200, 30 Dec 2026); prefs from before it have no louder= line, so they get it too */
+    m->model = SYS_MODEL_C64; m->truedrive = 2; m->diskwrite = 1; m->running_model = -1;
     m->pad2 = SYS_PAD2_NONE; m->scan = SYS_SCAN_OFF;
     m->drivelight = 1;   /* the drive light: on (15 Dec 2026) */
     m->autovideo = 1;    /* PAL or NTSC as GameBase64 has the game, once it's imported */
@@ -137,6 +178,7 @@ static int setting(struct SysMenu *m, const char *name, const char *v)
     int i;
     if (word_is(name, "sound")) m->sound = atoi(v) != 0;
     else if (word_is(name, "tone")) { if ((i = Sys_ParseTone(v)) >= 0) m->tone = i; }
+    else if (word_is(name, "louder")) m->loud = atoi(v) != 0;
     else if (word_is(name, "paula14")) m->paula14 = atoi(v) != 0;
     else if (word_is(name, "drivelight")) m->drivelight = atoi(v) != 0;
     else if (word_is(name, "autovideo")) m->autovideo = atoi(v) != 0;
@@ -152,7 +194,7 @@ static int setting(struct SysMenu *m, const char *name, const char *v)
     else if (word_is(name, "sid")) { if ((i = word_of(v, sidq_words, 3)) >= 0) m->sidq = i; }
     else if (word_is(name, "sidchip")) m->sidchip = atoi(v) == 8580 || atoi(v) == 1;
     else if (word_is(name, "model")) { if ((i = word_of(v, model_words, SYS_MODELS)) >= 0) m->model = i; }
-    else if (word_is(name, "drive")) m->truedrive = word_is(v, "true") || atoi(v) == 1;
+    else if (word_is(name, "drive")) m->truedrive = word_is(v, "auto") || atoi(v) == 2 ? 2 : word_is(v, "true") || atoi(v) == 1;
     else if (word_is(name, "diskwrite")) m->diskwrite = atoi(v) != 0;
     else if (word_is(name, "joykeys")) { i = atoi(v); if (i >= 0 && i <= 3) m->joykeys = i; }
     else if (word_is(name, "swapports")) m->swapports = atoi(v) != 0;
@@ -193,8 +235,8 @@ static int save_file(const struct SysMenu *m, const char *name, const char *what
     if (f == NULL) return 0;
     fprintf(f, "; AmiC64 %s\n", what);
     fprintf(f, "model=%s\nsid=%s\nsidchip=%d\ndrive=%s\ndiskwrite=%d\n", model_words[m->model >= 0 && m->model < SYS_MODELS ? m->model : 0],
-            sidq_words[m->sidq >= 0 && m->sidq <= 2 ? m->sidq : 0], m->sidchip ? 8580 : 6581, m->truedrive ? "true" : "virtual", m->diskwrite);
-    fprintf(f, "sound=%d\ntone=%s\npaula14=%d\nsoundout=%s\n", m->sound, Sys_ToneWords[m->tone >= 0 && m->tone <= 2 ? m->tone : 0],
+            sidq_words[m->sidq >= 0 && m->sidq <= 2 ? m->sidq : 0], m->sidchip ? 8580 : 6581, m->truedrive == 2 ? "auto" : m->truedrive ? "true" : "virtual", m->diskwrite);
+    fprintf(f, "sound=%d\ntone=%s\nlouder=%d\npaula14=%d\nsoundout=%s\n", m->sound, Sys_ToneWords[m->tone >= 0 && m->tone <= 2 ? m->tone : 0], m->loud,
             m->paula14, m->ahiout ? "ahi" : "paula");
     if (m->ahimode) fprintf(f, "ahimode=$%08lX\n", m->ahimode); else fprintf(f, "ahimode=auto\n");
     fprintf(f, "joykeys=%d\nswapports=%d\npaddles=%d\npad=%d\npad2=%s\nusbpads=%d\n", m->joykeys, m->swapports, m->paddles, m->pad,
@@ -294,12 +336,19 @@ static void game_prefs_apply(void)
     char path[SYS_PATH];
     struct SysMenu g;
     int pick = amic64_menu.paddles;
+    static char picks_name[sizeof game_name];
     if (gb64_set >= 0) {   /* the user's own model again after a GameBase64 game */
         if (amic64_menu.model == gb64_set) amic64_menu.model = gb64_user;
         gb64_set = -1;
     }
     find_game(game_name, sizeof game_name);
+    if (strcmp(picks_name, game_name)) {     /* another game: only what was picked for it */
+        picks_game = 0;
+        strcpy(picks_name, game_name);
+    }
+    picks_game |= picks_visit;
     if (amic64_menu.game_prefs) copy_settings(&amic64_menu, &global);
+    else picks_put(&global, picks_visit & ~PICK(paddles));   /* no game's prefs on: the session's settings */
     amic64_menu.game_prefs = 0;
     {   /* Mouse as paddles takes a joystick port: a tick for one game (Arkanoid) mustn't follow the next
            one (A1200, 17 Dec 2026: Maniac Mansion reads port 1). Another game: the prefs file's setting
@@ -314,14 +363,17 @@ static void game_prefs_apply(void)
         }
         if (amic64_menu.mouse_picked) amic64_menu.paddles = pick;
     }
+    picks_put(&amic64_menu, picks_game);
     if (!game_name[0]) return;
     game_prefs_path(path);
     if (!file_exists(path)) sprintf(path, "PROGDIR:Games/%.60s.prefs", game_name);   /* the drawer's old name */
     g = amic64_menu;
     if (load_file(&g, path)) {
         copy_settings(&amic64_menu, &g);
+        picks_put(&amic64_menu, picks_game);
         amic64_menu.game_prefs = 1;
         Sys_Log("prefs: %s", path);
+        if (picks_game) Sys_Log("prefs: picked by hand and kept: %08lx%s", picks_game, picks_game & PICK(truedrive) ? " (the drive too)" : "");
     } else if (amic64_menu.autovideo) gb64_apply();
 }
 
@@ -428,6 +480,8 @@ static void disk_set_follow(void)
     }
 }
 
+static void drive_set(int start);
+
 /* a disk of the set into drive 8 (the game goes on; no reset) */
 static void disk_put(int k)
 {
@@ -449,6 +503,7 @@ static void disk_put(int k)
     amic64_swap_quiet();
     t0 = Sys_Micros();
     file_system_attach_disk(8, 0, m->diska);
+    drive_set(0);
     amic64_swap_done();
     strcpy(applied[1], m->diska);
     Sys_Log("disk swap: %d of %d, %s (%lu ms)", k + 1, m->disk_n, m->diska, (Sys_Micros() - t0) / 1000);
@@ -471,12 +526,53 @@ void amic64_disk_step(int dir)                /* Amiga + F5 (-1) / F6 (+1) in th
 
 /* ---- applying the settings to VICE and the Amiga layer ---- */
 
+/* Drive 8 (29 Dec 2026: Automatic). Automatic is by the disk that's in: with a .d64 the virtual drive answers and
+ * the true 1541 waits until a game needs it (amic64_autodrive.c); a .g64 is there for its protection, so it's the
+ * true 1541 from the start; with no disk or no 1541 ROM it's the virtual one, and no second 6502 to run.
+ * start: Power ON or Reset. Otherwise a game goes on, and a true 1541 that has taken over stays. */
+static int drive_start;
+
+static int disk_is(const char *name, const char *ext)
+{
+    size_t n = strlen(name);
+    return n > 4 && word_is(name + n - 4, ext);
+}
+
+static void drive_set(int start)
+{
+    struct SysMenu *m = &amic64_menu;
+    int tde = m->truedrive != 0, wait = 0, was = amic64_autodrive_waiting(), was_tde = drive_tde;
+
+    if (m->truedrive == 2) {
+        int have = drive_tde > 0;
+        if (m->diska[0] && !amic64_drive_roms()) tde = 0;
+        else if (disk_is(m->diska, ".g64") || disk_is(m->diska, ".p64")) tde = 1;
+        else if (disk_is(m->diska, ".d64")) wait = start || was || !have;
+        else if (start) tde = 0;
+        else { tde = have; wait = was; }
+    }
+    if (tde != drive_tde || !tde) {
+        amic64_fastboot_cancel();
+        if (tde != drive_tde) resources_set_int("Drive8TrueEmulation", tde);
+        resources_set_int("TrapDevice8", !tde);
+        drive_tde = tde;
+        was = 0;
+    }
+    if (wait && !was) amic64_autodrive_wait();
+    else if (!wait && was) amic64_autodrive_handover();
+    if (m->truedrive != applied_drive || tde != was_tde || wait != was) {
+        Sys_Log("drive 8: %s%s", m->truedrive == 2 ? "automatic, " : "", wait ? "virtual with the true 1541 waiting" : tde ? "true 1541" : "virtual");
+    }
+    applied_drive = m->truedrive;
+}
+
 static void apply_settings(void)
 {
     struct SysMenu *m = &amic64_menu;
     int engine = m->sidq == 2 ? 0 : 1;   /* SID_ENGINE_FASTSID 0, SID_ENGINE_RESID 1 */
 
     Sys_AudioTone = m->tone;
+    Sys_AudioLoud = m->loud;
     Sys_Audio14 = m->paula14;
     Sys_DriveLight = m->drivelight;
     Sys_AudioAhi = m->ahiout && Sys_AhiAllowed();
@@ -512,13 +608,7 @@ static void apply_settings(void)
         resources_set_int("SidModel", m->sidchip ? 1 : 0);
         applied_chip = m->sidchip;
     }
-    if (m->truedrive != applied_drive) {
-        amic64_fastboot_cancel();
-        resources_set_int("Drive8TrueEmulation", m->truedrive);
-        resources_set_int("TrapDevice8", !m->truedrive);
-        applied_drive = m->truedrive;
-        Sys_Log("drive 8: %s", m->truedrive ? "true 1541" : "virtual");
-    }
+    drive_set(drive_start);
     if (m->paddles * 2 + m->swapports != applied_paddles) {   /* Mouse as paddles: in port 1 (port 2 when swapped) */
         int dev = m->paddles == 2 ? JOYPORT_ID_MOUSE_1351 : m->paddles ? JOYPORT_ID_PADDLES : JOYPORT_ID_JOYSTICK;
         /* Mouse off first: VICE takes the mouse device out of a port only while the mouse is off */
@@ -576,6 +666,7 @@ static void apply_media(int start)
         Sys_Log("media: %s %s", k == 1 ? "disk" : "tape", want[0] ? want : "(ejected)");
         strcpy(applied[k], want);
     }
+    if (!start) drive_set(0);                /* Automatic goes by the disk that's in now */
     if (m->tape_rewind && m->tape[0]) datasette_control(0, DATASETTE_CONTROL_REWIND);
     m->tape_rewind = 0;
     if (strcmp(m->cart, applied[0]) && !start) {
@@ -601,7 +692,9 @@ static void power_on(void)
     game_prefs_apply();
     strcpy(state_game, game_name[0] ? game_name : "BASIC");
     set_model();
+    drive_start = 1;
     apply_settings();
+    drive_start = 0;
     {   /* a cartridge starts itself, whatever else is in; what VICE has in the slot counts, as a state brings its
            own. Slot 0 only: -1 would take the RAM expansion out as well. */
         int in = cart_getid_slotmain() != CARTRIDGE_NONE, same = in && m->cart[0] && !strcmp(m->cart, applied[0]);
@@ -628,8 +721,7 @@ static void power_on(void)
         apply_media(1);
         /* .d64 only: on the PC test the protected .g64 originals (Gunship, Times of Lore) hang with it,
            and the others gain nothing (17 Dec 2026) */
-        if (m->truedrive && m->fastload && amic64_drive_roms() && strlen(m->diska) > 4
-            && word_is(m->diska + strlen(m->diska) - 4, ".d64")) {
+        if (m->truedrive == 1 && m->fastload && amic64_drive_roms() && disk_is(m->diska, ".d64")) {
             amic64_fastboot_arm();           /* the first file through the virtual drive (amic64_autostart.c) */
             Sys_Log("power on: fast first load");
         }
@@ -678,14 +770,17 @@ static void state_labels(struct SysMenu *m)
 
 /* a loaded state may be another model or SID chip, drive type or RAM expansion: the menu follows it. The SID
  * engine and what's plugged into the joystick ports are the user's here, not the state's: set again. */
-static void state_sync(void)
+static void state_sync(int waiting)          /* waiting: Automatic, and the true 1541 hadn't been needed yet */
 {
     int i, chip = 0, vm = c64model_get(), v = 0, size = 0, p1 = 0, p2 = 0;
     struct SysMenu *m = &amic64_menu;
     if (resources_get_int("Drive8TrueEmulation", &v) == 0) {
-        if ((v != 0) != m->truedrive) Sys_Log("state: drive 8 is the %s one", v ? "true 1541" : "virtual");
-        m->truedrive = applied_drive = v != 0;
+        drive_tde = v != 0;
+        Sys_Log("state: drive 8 is %s", v && waiting ? "the virtual one, with the true 1541 waiting" : v ? "the true 1541" : "the virtual one");
         resources_set_int("TrapDevice8", !v);     /* not in the state: with both off there's no drive 8 */
+        if (v && waiting) amic64_autodrive_wait();
+        if (m->truedrive != 2) m->truedrive = v && waiting ? 2 : v != 0;   /* Automatic stays: it takes any of them */
+        applied_drive = m->truedrive;
     }
     if (resources_get_int("REU", &v) == 0 && resources_get_int("REUsize", &size) == 0) m->reu = applied_reu = v ? size : 0;
     if (resources_get_int("SidEngine", &v) == 0 && v != (m->sidq == 2 ? 0 : 1)) applied_sidq = -1;
@@ -707,7 +802,8 @@ static void state_sync(void)
 
 /* <state>.disk: which disk was in drive 8 (VICE's state has the drive, not which file it was). After the name a
  * zero byte and "F" if everything the game had written was in the file when the state was saved (24 Dec 2026;
- * older versions read as far as the zero byte). Loading: 1 if the "F" was there. */
+ * older versions read as far as the zero byte). 29 Dec 2026: "W" is an "F" with Automatic's true 1541 still waiting, "w"
+ * the same without the "F". Loading: 1 if the file had everything, + 2 if the 1541 was waiting. */
 static int state_disk(const char *state, int save)
 {
     char p[SYS_PATH + 8], d[SYS_PATH];
@@ -718,7 +814,11 @@ static int state_disk(const char *state, int save)
         DeleteFile((STRPTR)p);
         if (applied[1][0] && (fh = Open((STRPTR)p, MODE_NEWFILE)) != 0) {
             Write(fh, applied[1], (LONG)strlen(applied[1]));
-            if (amic64_drive_joined() && amic64_disks_flush() == NULL) Write(fh, (APTR)"\0F", 2);
+            {
+                int all = amic64_drive_joined() && amic64_disks_flush() == NULL;
+                if (amic64_autodrive_waiting()) Write(fh, (APTR)(all ? "\0W" : "\0w"), 2);
+                else if (all) Write(fh, (APTR)"\0F", 2);
+            }
             Close(fh);
         }
         return 0;
@@ -735,7 +835,8 @@ static int state_disk(const char *state, int save)
         strcpy(applied[1], d);
         Sys_Log("state: disk %s back in drive 8", d);
     }
-    return (LONG)strlen(d) + 2 == n && d[n - 1] == 'F';
+    if ((LONG)strlen(d) + 2 != n) return 0;
+    return (d[n - 1] == 'F' || d[n - 1] == 'W' ? 1 : 0) + (d[n - 1] == 'W' || d[n - 1] == 'w' ? 2 : 0);
 }
 
 /* Save/Load state from the menu (15 Dec 2026: "stay in the menu"): the menu stays on screen and
@@ -797,8 +898,9 @@ static void state_trap(uint16_t addr, void *data)
     state_path(slot, path);
     if (load) {
         const char *from = path;
-        int there = file_exists(path), saved = 0;
+        int there = file_exists(path), saved = 0, was = amic64_autodrive_waiting();
         if (there) {
+            amic64_drive_writeback();        /* the last track the game wrote, before the state's disk replaces it */
             amic64_fastboot_cancel();
             saved = state_disk(path, 0);     /* the disk that was in the drive, back in first */
             if (copy_whole(path, STATE_RAM)) from = STATE_RAM;
@@ -807,15 +909,16 @@ static void state_trap(uint16_t addr, void *data)
         else if ((autostart_in_progress() ? (autostart_reset(), 0) : 0) || machine_read_snapshot((char *)from, 0) < 0) {
             sprintf(msg, "State %d refused (%d)", slot, snapshot_get_error());
             amic64_drive_rejoin(1);          /* it may have got as far as the disk */
+            if (was) amic64_autodrive_wait();
         } else {
             sprintf(msg, "Loaded %d", slot);
             tj = Sys_Micros();
-            disk = amic64_drive_rejoin(saved);   /* VICE leaves the 1541 without its disk file (amic64_drive.c) */
+            disk = amic64_drive_rejoin(saved & 1);   /* VICE leaves the 1541 without its disk file (amic64_drive.c) */
             tj = Sys_Micros() - tj;
             if (disk != AMIC64_DRIVE_NOTHING) Sys_Log("state: drive 8's disk (%lu ms) %s", tj / 1000, disk == AMIC64_DRIVE_SAME ? "is the file's"
                 : disk == AMIC64_DRIVE_FILE ? "was older than the file: the file's is in" : "isn't the file's: what the game saves to it isn't kept");
             vsync_set_warp_mode(0);          /* a load during the autostart: its warp ends with it */
-            state_sync();
+            state_sync((saved & 2) != 0);
         }
         if (from != path) DeleteFile((STRPTR)STATE_RAM);
     } else {
@@ -890,12 +993,15 @@ void amic64_menu_run(void)
 again:
     amic64_hold_display = 0;
     state_menu = 0;
+    picks_open();
     for (;;) {
         m->can_continue = started;
         state_labels(m);
-        if (!m->status[0] && m->truedrive && !amic64_drive_roms()) say("True 1541: the drive ROMs are missing from DRIVES/.");
+        if (!m->status[0] && m->truedrive && !amic64_drive_roms()) say(m->truedrive == 2 ? "Drive 8: no 1541 ROM in DRIVES/, so only the virtual drive."
+                                                                                           : "True 1541: the drive ROMs are missing from DRIVES/.");
         action = Sys_Menu(m);
         m->rtgpref = Sys_RtgModePref;        /* picked in the menu, perhaps */
+        picks_note();
         Sys_Log("menu action %d", action);
         if (action == SYS_MENU_QUIT) {
             Sys_MenuClose();
@@ -947,6 +1053,8 @@ again:
             copy_settings(m, &global);
             rtgmode_follow(m);
             m->game_prefs = 0;
+            picks_game = 0;
+            picks_open();                    /* AmiC64's own settings from here, not picks for the game */
             say("This game's own settings are gone: AmiC64's prefs apply.");
             continue;
         }
@@ -965,6 +1073,7 @@ again:
         if ((action == SYS_MENU_SAVESTATE || action == SYS_MENU_LOADSTATE) && started) {
             apply_settings();
             apply_media(0);
+            picks_game |= picks_visit;
             if (!m->game_prefs) copy_settings(&global, m);
             state_menu = 1;                  /* the menu stays up; back once the trap has run */
             state_wait = 0;
@@ -986,12 +1095,16 @@ again:
             apply_media(0);
             if (action == SYS_MENU_RESET) {
                 if (!started) power_on();
-                else machine_trigger_reset(MACHINE_RESET_MODE_RESET_CPU);
+                else {
+                    drive_set(1);            /* Automatic: from the beginning again */
+                    machine_trigger_reset(MACHINE_RESET_MODE_RESET_CPU);
+                }
             }
         }
         break;
     }
     m->mouse_picked = 0;
+    if (action != SYS_MENU_POWER) picks_game |= picks_visit;     /* Continue, Reset: for the game that's running */
     if (!m->game_prefs) copy_settings(&global, m);   /* menu changes are the session's settings */
     if (!amic64_host_resume()) {
         say("The game's display didn't open: try another one under Display.");
@@ -1219,8 +1332,8 @@ int amic64_ui_start(int argc, char **argv, char **av, int n, int *rc)
     av[n++] = amic64_menu.sidq == 2 ? "0" : "1";
     av[n++] = "-sidmodel";
     av[n++] = amic64_menu.sidchip ? "1" : "0";
-    av[n++] = amic64_menu.truedrive ? "-drive8truedrive" : "+drive8truedrive";
-    av[n++] = amic64_menu.truedrive ? "+trapdevice8" : "-trapdevice8";
+    av[n++] = amic64_menu.truedrive == 1 ? "-drive8truedrive" : "+drive8truedrive";   /* Automatic: at Power ON, by the disk */
+    av[n++] = amic64_menu.truedrive == 1 ? "+trapdevice8" : "-trapdevice8";
     /* VICE's drive 8 is a 1541-II; with only the first 1541's ROM, make it a 1541 */
     if (!rom_ok("PROGDIR:DRIVES/dos1541ii-251968-03.bin", 16384) && rom_ok("PROGDIR:DRIVES/dos1541-325302-01+901229-05.bin", 16384)) {
         av[n++] = "-drive8type";
@@ -1239,6 +1352,7 @@ int amic64_ui_start(int argc, char **argv, char **av, int n, int *rc)
     applied_sidq = amic64_menu.sidq;
     applied_chip = amic64_menu.sidchip;
     applied_drive = amic64_menu.truedrive;
+    drive_tde = amic64_menu.truedrive == 1;
     return n;
 }
 

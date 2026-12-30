@@ -13,10 +13,14 @@
 #include "maincpu.h"
 #include "types.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 
+static int fastboot_auto;                    /* Automatic: the true 1541 goes on waiting after the first file */
 void __real_autostart_advance(void);
 void amic64_fastboot_arm(void);
+void amic64_autodrive_wait(void);
+void amic64_autodrive_release(void);
 int amic64_fastboot_step(void);
 void __wrap_autostart_advance(void)
 {
@@ -27,7 +31,8 @@ void __wrap_autostart_advance(void)
     if (!fb_checked) {
         fb_checked = 1;
         if (getenv("AMIC64_FASTBOOT") != NULL && atoi(getenv("AMIC64_FASTBOOT")) > 0) {
-            amic64_fastboot_arm();
+            if (atoi(getenv("AMIC64_FASTBOOT")) == 2) amic64_autodrive_wait();   /* =2: Automatic (amic64_autodrive.c) */
+            else amic64_fastboot_arm();
         }
     }
 #endif
@@ -54,15 +59,36 @@ void __wrap_autostart_advance(void)
  * resets the 1541); here it never changes. VICE is unchanged: serial_trap_truedrive_set() is its own
  * switch between the two for a unit. */
 
+#include "attach.h"
 #include "autostart.h"
 #include "drive.h"
 #include "log.h"
 #include "resources.h"
+#include "rotation.h"
 #include "serial.h"
 #include "vdrive.h"
+#include "via.h"
 #include "vdrive-bam.h"
+#include "amic64_drive.h"
 
 static int fastboot_pending;
+
+/* drive_set_last_read() puts the head on its track, but the 1541's port still says what the DOS left there: the
+ * stepper's coils for another track (the next write moves the head off to where they pull it) and another zone's
+ * speed. A drive that had read that track itself has both right. Edge of Disgrace gives the drive read jobs in
+ * its first command, and they looked for track 18 on 19 for ever (30 Dec 2026). */
+static void head_settled(diskunit_context_t *u)
+{
+    via_context_t *v = u->via2;
+    int ht = u->drives[0]->current_half_track, t = ht / 2;
+    int zone = t < 18 ? 3 : t < 25 ? 2 : t < 31 ? 1 : 0;
+    uint8_t bits = (uint8_t)(((ht - 2) & 3) | (zone << 5));
+
+    rotation_rotate_disk(u->drives[0]);
+    v->via[VIA_PRB] = (v->via[VIA_PRB] & ~0x63) | bits;
+    v->oldpb = (v->oldpb & ~0x63) | bits;
+    rotation_speed_zone_set((unsigned int)zone, 0);
+}
 
 static void fastboot_finish(const char *why)
 {
@@ -78,8 +104,37 @@ static void fastboot_finish(const char *why)
     if (buffer != NULL) {
         drive_set_disk_memory(id, track, sector, diskunit_context[0]);
         drive_set_last_read(track, sector, buffer, diskunit_context[0]);
+        head_settled(diskunit_context[0]);
     }
     log_message(LOG_DEFAULT, "AmiC64: fast first load: the true 1541 takes over (%s, last read %u/%u)", why, track, sector);
+}
+
+int amic64_autodrive_waiting(void)
+{
+    return fastboot_pending && fastboot_auto;
+}
+
+void amic64_autodrive_handover(void)
+{
+    fastboot_finish("the game's own drive code");
+}
+
+void amic64_autodrive_wait(void)
+{
+    if (!amic64_autodrive_waiting()) {       /* the true 1541 may have written to the disk (Reset, or a state from before
+                                                it took over): the virtual drive's block map is an old one */
+        vdrive_t *v = file_system_get_vdrive(8);
+        amic64_drive_writeback();
+        if (v != NULL && v->image != NULL) {
+            int i;
+            for (i = 0; i < VDRIVE_BAM_MAX_STATES; i++) v->bam_state[i] = -1;   /* not read yet */
+            vdrive_bam_read_bam(v);
+        }
+    }
+    resources_set_int("TrapDevice8", 1);
+    serial_trap_truedrive_set(8, 0);
+    fastboot_pending = 1;
+    fastboot_auto = 1;
 }
 
 /* before the autostart of a disk, with the true drive on */
@@ -88,6 +143,7 @@ void amic64_fastboot_arm(void)
     resources_set_int("TrapDevice8", 1);
     serial_trap_truedrive_set(8, 0);
     fastboot_pending = 1;
+    fastboot_auto = 0;
 }
 
 /* from the autostart's every-instruction hook: 1 while armed (no throttle then); hands over as it ends */
@@ -98,7 +154,11 @@ int amic64_fastboot_step(void)
     }
     __real_autostart_advance();
     if (!autostart_in_progress()) {
-        fastboot_finish("autostart over");
+        if (!fastboot_auto) {
+            fastboot_finish("autostart over");
+        } else {                             /* VICE's autostart put the traps back as the true drive wants them */
+            amic64_autodrive_wait();
+        }
     }
     return 1;
 }
@@ -114,6 +174,7 @@ void amic64_fastboot_cancel(void)
         return;
     }
     fastboot_pending = 0;
+    amic64_autodrive_release();
     resources_get_int("Drive8TrueEmulation", &tde);
     resources_set_int("TrapDevice8", !tde);
     serial_trap_truedrive_set(8, tde ? 1 : 0);
@@ -123,13 +184,24 @@ void amic64_fastboot_cancel(void)
 /* once a frame: an autostart that ended where the hook can't see it (Reset, other media) */
 void amic64_fastboot_poll(void)
 {
-    if (fastboot_pending && !autostart_in_progress()) {
+    int traps = 1;
+
+    if (!fastboot_pending || autostart_in_progress()) {
+        return;
+    }
+    if (!fastboot_auto) {
         fastboot_finish("frame check");
+    } else if (resources_get_int("TrapDevice8", &traps) == 0 && !traps) {
+        amic64_autodrive_wait();             /* that autostart's end turned them off */
     }
 }
 
 #ifndef AMIC64_APP
 /* the PC test build has no AmiC64 frame hook: VICE's own end of frame (-Wl,--wrap=vsync_do_vsync) */
+#include "joystick.h"
+#include "kbdbuf.h"
+#include "keyboard.h"
+#include "mem.h"
 struct video_canvas_s;
 void __real_vsync_do_vsync(struct video_canvas_s *c);
 void mouse_move(float dx, float dy);
@@ -163,7 +235,81 @@ void __wrap_vsync_do_vsync(struct video_canvas_s *c)
         if (t == 600) mouse_1351_button_right(1);
         if (t == 640) mouse_1351_button_right(0);
     }
+    {   /* AMIC64_FIRE=<frame>: from there on, fire in both ports for 10 frames every 150, and a space or
+           return 75 frames after each: past the title and into the next load */
+        static long fire = -1;
+        if (fire < 0) fire = getenv("AMIC64_FIRE") != NULL ? atol(getenv("AMIC64_FIRE")) : 0;
+        if (fire && frame >= fire) {
+            long t = (frame - fire) % 150;
+            if (t == 0 || t == 10) {
+                joystick_set_value_absolute(1, t == 0 ? 16 : 0);
+                joystick_set_value_absolute(0, t == 0 ? 16 : 0);
+            }
+            if (t == 75) kbdbuf_feed(((frame - fire) / 150) & 1 ? "\r" : " ");
+        }
+    }
+    {   /* AMIC64_DUMP=<frame>:<file>: the C64's and the 1541's registers and RAM at that frame (which loop is it in?) */
+        static const char *dump;
+        static int tried;
+        if (!tried) { tried = 1; dump = getenv("AMIC64_DUMP"); }
+        if (dump != NULL && frame == atol(dump) && strchr(dump, ':') != NULL) {
+            FILE *f = fopen(strchr(dump, ':') + 1, "wb");
+            diskunit_context_t *u = diskunit_context[0];
+            if (f != NULL) {
+                fprintf(f, "C64 pc %04x a %02x x %02x y %02x sp %02x port %02x %02x dd00 %02x | 1541 pc %04x a %02x x %02x y %02x sp %02x waiting %d head %d\n",
+                        maincpu_regs.pc, maincpu_regs.a, maincpu_regs.x, maincpu_regs.y, maincpu_regs.sp, mem_ram[0], mem_ram[1],
+                        mem_bank_peek(0, 0xdd00, NULL), u->cpu->cpu_regs.pc, u->cpu->cpu_regs.a, u->cpu->cpu_regs.x, u->cpu->cpu_regs.y,
+                        u->cpu->cpu_regs.sp, amic64_autodrive_waiting(), u->drives[0]->current_half_track);
+                fwrite(mem_ram, 1, 65536, f); fwrite(u->drive_ram, 1, 2048, f);
+                fclose(f);
+            }
+        }
+    }
+    {   /* AMIC64_FEED=<frame>:<key>,...: that key (A to Z, 0 to 9, space) held for 6 frames from there on */
+        static const char matrix[] = "~~~~~~~~3WA4ZSE~5RD6CFTX7YG8BHUV9IJ0MKON~PL~~~~~~~~~~~~~1~~2 ~Q~";   /* rows of 8 */
+        static const char *feed;
+        static int tried, held = -1;
+        static long until;
+        if (!tried) { tried = 1; feed = getenv("AMIC64_FEED"); }
+        if (held >= 0 && frame >= until) {
+            keyboard_set_keyarr(held >> 3, held & 7, 0);
+            held = -1;
+        }
+        if (feed != NULL && *feed && held < 0 && frame >= atol(feed)) {
+            const char *k = strchr(feed, ':'), *at = k != NULL && k[1] && k[1] != '~' ? strchr(matrix, k[1]) : NULL;
+            if (at != NULL) {
+                held = at - matrix;
+                until = frame + 6;
+                keyboard_set_keyarr(held >> 3, held & 7, 1);
+            }
+            feed = strchr(feed, ',');
+            if (feed != NULL) feed++;
+        }
+    }
     amic64_fastboot_poll();
     __real_vsync_do_vsync(c);
+}
+
+/* AMIC64_FHASH=<file>: every frame's own hash, a line each (tools/phase2/autodrive_test.py) */
+#include "video.h"
+void __real_kvice_frame_checksum(const struct draw_buffer_s *db);
+void __wrap_kvice_frame_checksum(const struct draw_buffer_s *db)
+{
+    static FILE *f;
+    static int tried;
+    if (!tried) {
+        tried = 1;
+        if (getenv("AMIC64_FHASH") != NULL) f = fopen(getenv("AMIC64_FHASH"), "w");
+    }
+    if (f != NULL && db != NULL && db->draw_buffer != NULL) {
+        uint64_t h = 14695981039346656037ULL;
+        unsigned int y, x;
+        for (y = 0; y < db->draw_buffer_height; y++) {
+            const uint8_t *p = db->draw_buffer + y * db->draw_buffer_pitch;
+            for (x = 0; x < db->draw_buffer_width; x++) h = (h ^ p[x]) * 1099511628211ULL;
+        }
+        fprintf(f, "%016llx\n", (unsigned long long)h);
+    }
+    __real_kvice_frame_checksum(db);
 }
 #endif

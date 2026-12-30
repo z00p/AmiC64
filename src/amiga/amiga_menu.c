@@ -63,7 +63,7 @@ enum { M_NONE, M_LOADCART, M_LOADA, M_LOADB, M_EJECTALL, M_KEYS, M_SHOT, M_SAVE,
 #ifndef NO_CD32KIT
        M_PAD2,
 #endif
-       M_DRV0, M_DRV1,   /* AmiC64: Drive 8 virtual / true 1541 */
+       M_DRV0, M_DRV1, M_DRV2,   /* AmiC64: Drive 8 virtual / true 1541 / automatic */
        M_VIDAUTO, M_VIDPAL, M_VIDNTSC, M_TALL, M_WIDE, M_DISKWRITE, M_MODEL0, M_MODEL1, M_MODEL2, M_MODEL3,
        M_SIDQ0, M_SIDQ1, M_SIDQ2, M_CHIP0, M_CHIP1, M_P14, M_SWAP, M_LOADPRG,   /* AmiC64: SID quality, SID chip, 14-bit, ports */
        M_LOADTAPE, M_REWIND, M_FASTTAPE, M_FASTLOAD, M_TAPESOUND, M_KEYEDIT, M_KEYMAPSUB, M_RTG,
@@ -71,6 +71,7 @@ enum { M_NONE, M_LOADCART, M_LOADA, M_LOADB, M_EJECTALL, M_KEYS, M_SHOT, M_SAVE,
        M_SSAVE1, M_SSAVE2, M_SSAVE3, M_SSAVE4, M_SLOAD1, M_SLOAD2, M_SLOAD3, M_SLOAD4,   /* save states (1.4) */
        M_AUTOTAPE,   /* auto-start tapes (1.5) */
        M_HDMISOUND,  /* HDMI sound through AHI (RTG screen) */
+       M_LOUD,       /* AmiC64: Sound > Louder */
        M_TONE0, M_TONE1, M_TONE2,   /* Sound tone, Paula and HDMI (hdmifilt) */
        M_LIGHT,      /* AmiC64: Display > Drive light (15 Dec 2026) */
        M_PAL0, M_PAL1, M_PAL2,   /* AmiC64: Display > Palette (1.2) */
@@ -140,7 +141,10 @@ static const char *pad_short[] = { "normal", "CD32" };
 /* the cycle gadgets' choices (NULL-terminated for GadTools) */
 static STRPTR model_labels[] = { (STRPTR)"C64 (PAL)", (STRPTR)"C64C (PAL)", (STRPTR)"C64 (NTSC)", (STRPTR)"C64C (NTSC)", NULL };
 static STRPTR video_labels[] = { (STRPTR)"Auto (as Workbench)", (STRPTR)"PAL", (STRPTR)"NTSC", NULL };
-static STRPTR speed_labels[] = { (STRPTR)"Virtual (fast)", (STRPTR)"True 1541", NULL };   /* AmiC64: the Drive 8 gadget */
+static STRPTR speed_labels[] = { (STRPTR)"Automatic", (STRPTR)"Virtual (fast)", (STRPTR)"True 1541", NULL };   /* AmiC64: the Drive 8 gadget */
+/* the setting (0 virtual, 1 true 1541, 2 automatic) and the gadget, which has Automatic first */
+static int drive_ix(const struct SysMenu *m) { return m->truedrive == 2 ? 0 : m->truedrive ? 2 : 1; }
+static int drive_of_ix(int ix) { return ix == 0 ? 2 : ix == 2 ? 1 : 0; }
 static STRPTR sidq_labels[] = { (STRPTR)"High (reSID 2x)", (STRPTR)"Fast (reSID)", (STRPTR)"FastSID", NULL };
 static STRPTR chip_labels[] = { (STRPTR)"6581 (C64)", (STRPTR)"8580 (C64C)", NULL };
 #ifndef NO_BIGMENU
@@ -203,8 +207,9 @@ static struct NewMenu nm[] = {
 	{ NM_SUB, (STRPTR)"C64 (NTSC)", NULL, CHECKIT, X(2), (APTR)M_MODEL2 },
 	{ NM_SUB, (STRPTR)"C64C (NTSC)", NULL, CHECKIT, X(3), (APTR)M_MODEL3 },
 	{ NM_ITEM, (STRPTR)"Drive 8", NULL, 0, 0, NULL },
-	{ NM_SUB, (STRPTR)"Virtual (fast loading)", NULL, CHECKIT, X(0), (APTR)M_DRV0 },
-	{ NM_SUB, (STRPTR)"True 1541 (fast loaders, protected disks)", NULL, CHECKIT, X(1), (APTR)M_DRV1 },
+	{ NM_SUB, (STRPTR)"Automatic (the true 1541 when a game needs it)", NULL, CHECKIT, X(0), (APTR)M_DRV2 },
+	{ NM_SUB, (STRPTR)"Virtual (fast loading)", NULL, CHECKIT, X(1), (APTR)M_DRV0 },
+	{ NM_SUB, (STRPTR)"True 1541 (fast loaders, protected disks)", NULL, CHECKIT, X(2), (APTR)M_DRV1 },
 	{ NM_ITEM, (STRPTR)"RAM expansion (on Power ON)", NULL, 0, 0, NULL },
 	{ NM_SUB, (STRPTR)"None", NULL, CHECKIT, X(0), (APTR)M_REU0 },
 	{ NM_SUB, (STRPTR)"512 KB REU", NULL, CHECKIT, X(1), (APTR)M_REU1 },
@@ -228,6 +233,7 @@ static struct NewMenu nm[] = {
 	{ NM_SUB, (STRPTR)"Bright (unfiltered)", NULL, CHECKIT, X(0), (APTR)M_TONE0 },
 	{ NM_SUB, (STRPTR)"Soft (4.5 kHz)", NULL, CHECKIT, X(1), (APTR)M_TONE1 },
 	{ NM_SUB, (STRPTR)"Warm (3.3 kHz, A1200 filter)", NULL, CHECKIT, X(2), (APTR)M_TONE2 },
+	{ NM_ITEM, (STRPTR)"Louder (+6 dB)", NULL, CHECKIT | MENUTOGGLE, 0, (APTR)M_LOUD },
 	{ NM_ITEM, (STRPTR)"Paula 14-bit (all four channels)", NULL, CHECKIT | MENUTOGGLE, 0, (APTR)M_P14 },
 	{ NM_ITEM, NM_BARLABEL, NULL, 0, 0, NULL },
 	{ NM_ITEM, (STRPTR)"Sound Output", NULL, 0, 0, NULL },
@@ -502,7 +508,7 @@ static void draw_settings(struct SysMenu *m)
 		static const int ids[BIG_NSYNC] = { G_MODEL, G_SPEED, G_SCAN, G_SKIP, G_REFRESH, G_JOY, G_PAD };
 #endif
 		int v[BIG_NSYNC];
-		v[0] = model_of(m); v[1] = m->truedrive ? 1 : 0;
+		v[0] = model_of(m); v[1] = drive_ix(m);
 		v[2] = m->scan > 0 && m->scan < SYS_SCANS ? m->scan : 0; v[3] = sidq_of(m); v[4] = m->sidchip ? 1 : 0; v[5] = jk; v[6] = PAD_IX(m);
 #ifndef NO_PAD2
 		v[7] = PAD2_IX(m);
@@ -710,7 +716,7 @@ static struct Gadget *big_gadgets(struct Gadget *g, struct NewGadget *ng, struct
 	int r0 = y_mach + FH + 1, l0 = y_mach + FH + 1, c0 = y_ctl + FH + 1;
 	/* left: Machine (the classic menu's full words fit here), then Media */
 	g = big_cycle(g, ng, BIG_MGX, BIG_LX1, l0, G_MODEL, model_labels, model_of(m));
-	g = big_cycle(g, ng, BIG_MGX, BIG_LX1, l0 + big_lstep, G_SPEED, speed_labels, m->truedrive ? 1 : 0);
+	g = big_cycle(g, ng, BIG_MGX, BIG_LX1, l0 + big_lstep, G_SPEED, speed_labels, drive_ix(m));
 	g = big_media(g, ng, 0, m->cart, G_CART, G_CARTLOAD, G_CARTEJECT, 0);
 	g = big_media(g, ng, 1, m->diska, G_DISKA, G_DISKALOAD, G_DISKAEJECT, 0);
 	g = big_media(g, ng, 2, m->diskb, G_DISKB, G_DISKBLOAD, G_DISKBEJECT, 0);
@@ -862,7 +868,7 @@ static void set_checks(struct SysMenu *m)
 	int i;
 	int on[] = { M_SIDQ0 + sidq_of(m), M_CHIP0 + (m->sidchip ? 1 : 0),
 	             M_JOY0 + (m->joykeys >= 0 && m->joykeys <= 3 ? m->joykeys : 0), M_PAD0 + PAD_IX(m),
-	             M_DRV0 + (m->truedrive ? 1 : 0), M_VIDAUTO + video_of(m), M_MODEL0 + model_of(m),
+	             M_DRV0 + (m->truedrive > 0 && m->truedrive <= 2 ? m->truedrive : 0), M_VIDAUTO + video_of(m), M_MODEL0 + model_of(m),
 	             M_SCAN0 + (m->scan > 0 && m->scan < SYS_SCANS ? m->scan : 0),
 	             M_TONE0 + (m->tone > 0 && m->tone <= 2 ? m->tone : 0),
 	             M_PAL0 + (m->palette > 0 && m->palette <= 2 ? m->palette : 0),
@@ -878,6 +884,7 @@ static void set_checks(struct SysMenu *m)
 		if (id >= M_PRESET0 && id < M_PRESET0 + MAXPRESETS) want = KeyMap_PresetOf(m->remap) == id - M_PRESET0;
 		if (id >= M_DISK0 && id < M_DISK0 + SYS_DISKS) want = id - M_DISK0 == m->disk_cur;
 		if (id == M_P14) want = m->paula14 ? 1 : 0;
+		if (id == M_LOUD) want = m->loud ? 1 : 0;
 		if (id == M_LIGHT) want = m->drivelight ? 1 : 0;
 		if (id == M_AUTOVIDEO) want = m->autovideo ? 1 : 0;
 		if (id >= M_REU0 && id <= M_REU2) want = id - M_REU0 == (m->reu >= 16384 ? 2 : m->reu > 0 ? 1 : 0);
@@ -1077,7 +1084,7 @@ static int open_menu(struct SysMenu *m)
 #endif
 	g = cycle(g, &ng, y_head + FH + 1, G_MODEL, model_labels, model_of(m));
 	g = cycle(g, &ng, y_head + FH + 1 + ROW, G_VIDEO, video_labels, video_of(m));
-	g = cycle(g, &ng, y_head + FH + 1 + 2 * ROW, G_SPEED, speed_labels, m->truedrive ? 1 : 0);
+	g = cycle(g, &ng, y_head + FH + 1 + 2 * ROW, G_SPEED, speed_labels, drive_ix(m));
 	g = row(g, &ng, y_media + FH + 1, m->cart, G_CART, G_CARTLOAD, G_CARTEJECT);
 	g = row(g, &ng, y_media + FH + 1 + ROW, m->diska, G_DISKA, G_DISKALOAD, G_DISKAEJECT);
 	g = row(g, &ng, y_media + FH + 1 + 2 * ROW, m->diskb, G_DISKB, G_DISKBLOAD, G_DISKBEJECT);
@@ -1095,9 +1102,9 @@ static int open_menu(struct SysMenu *m)
 	{
 	extern const char Sys_Built[];   /* this build, not this file: made by CMake at every build */
 #ifdef AMIC64_TESTNAME   /* a test build says which one it is (cmake -DAMIC64_TESTNAME=name) */
-	sprintf(wintitle, "AmiC64 1.2.4 test build " AMIC64_TESTNAME " - VICE 3.10 - built %.17s", Sys_Built);
+	sprintf(wintitle, "AmiC64 1.3 test build " AMIC64_TESTNAME " - VICE 3.10 - built %.17s", Sys_Built);
 #else
-	sprintf(wintitle, "AmiC64 1.2.4 for Amiga - core: VICE 3.10 - built %.11s", Sys_Built);
+	sprintf(wintitle, "AmiC64 1.3 for Amiga - core: VICE 3.10 - built %.11s", Sys_Built);
 #endif
 	}
 #ifndef NO_BIGMENU
@@ -1336,7 +1343,8 @@ static void ask_prg(struct SysMenu *m) { take_strings(m); if (ask_file("Load pro
 static void ask_tape(struct SysMenu *m) { take_strings(m); if (ask_file("Insert tape (.tap, .t64)", m->tape, m, 3)) set_string(G_TAPE, m->tape); }
 static void drive_status(struct SysMenu *m)
 {
-	status(m->truedrive ? "Drive 8: true 1541. Real speed; fast loaders and protected disks work."
+	status(m->truedrive == 2 ? "Drive 8: automatic. Quick, and the true 1541 takes over if a game needs it."
+	       : m->truedrive ? "Drive 8: true 1541. Real speed; fast loaders and protected disks work."
 	                    : "Drive 8: virtual. Quick loading; a few fast loaders need the true 1541.");
 	menus_dirty = 1;
 }
@@ -1449,6 +1457,9 @@ static int menu_pick(struct SysMenu *m, struct MenuItem *item)
 		status(checked ? "USB pads on: lowlevel.library ports 2-3 join the joystick." : "USB pads off: only the pad in port 2.");
 		break;
 #endif
+	case M_LOUD: m->loud = checked;
+		status(checked ? "Louder: the sound at twice the level (+6 dB)." : "Louder off: the sound at its normal level.");
+		break;
 	case M_TONE0: case M_TONE1: case M_TONE2: m->tone = id - M_TONE0;
 		tone_status(m->tone);
 		break;
@@ -1466,7 +1477,7 @@ static int menu_pick(struct SysMenu *m, struct MenuItem *item)
 #ifndef NO_PAD2
 	case M_P2_0: case M_P2_1: case M_P2_2: case M_P2_3: pad2_set(m, id - M_P2_0); break;
 #endif
-	case M_DRV0: case M_DRV1: m->truedrive = id - M_DRV0; set_cycle(G_SPEED, m->truedrive); drive_status(m); break;
+	case M_DRV0: case M_DRV1: case M_DRV2: m->truedrive = id - M_DRV0; set_cycle(G_SPEED, drive_ix(m)); drive_status(m); break;
 	case M_SIDQ0: case M_SIDQ1: case M_SIDQ2: m->sidq = id - M_SIDQ0; set_cycle(G_SKIP, m->sidq); sidq_status(m); break;
 	case M_CHIP0: case M_CHIP1: m->sidchip = id - M_CHIP0; set_cycle(G_REFRESH, m->sidchip);
 		status(m->sidchip ? "SID chip: 8580 (C64C). Cleaner; some later games were made for it." : "SID chip: 6581 (C64), the sound most games were written for.");
@@ -1599,7 +1610,7 @@ int Sys_Menu(struct SysMenu *m)
 					case G_RESET: result = SYS_MENU_RESET; done = 1; break;
 					case G_QUIT: result = SYS_MENU_QUIT; done = 1; break;
 					case G_MODEL: set_model(m, code < SYS_MODELS ? code : 0); set_cycle(G_REFRESH, m->sidchip); menus_dirty = 0; refresh_menus(m); break;
-					case G_SPEED: m->truedrive = code ? 1 : 0; drive_status(m); menus_dirty = 0; refresh_menus(m); break;
+					case G_SPEED: m->truedrive = drive_of_ix(code); drive_status(m); menus_dirty = 0; refresh_menus(m); break;
 					case G_VIDEO: if (code <= 2 && code != video_of(m)) { m->video = code; if (!menu_rtg) { reopen = 1; done = 1; } } break;
 #ifndef NO_BIGMENU
 #ifndef NO_RTGMODE

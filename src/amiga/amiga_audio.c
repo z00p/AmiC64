@@ -136,15 +136,29 @@ static long audio_tone(struct Tone *t, int k, int side, long x)
 	return y;
 }
 
+/* The tone, then Sound > Louder (30 Dec 2026, loud.h): every sample to Paula or AHI goes through one of these */
+#include "loud.h"
+int Sys_AudioLoud;
+static long audio_paula(int side, long x)
+{
+	x = audio_tone(&tone_paula, Sys_AudioTone, side, x);
+	return Sys_AudioLoud ? loud_paula(x) : x;
+}
+static long audio_hdmi(int side, long x)
+{
+	x = audio_tone(&tone_hdmi, Sys_AudioTone, side, x);
+	return Sys_AudioLoud ? loud_ahi(x) : x;
+}
+
 /* Paula's two 8-bit channels of a block, through the tone */
 static void paula_split(const unsigned short *s16, signed char *l, signed char *r, int samples)
 {
 	int i;
 	long a, b;
-	if (!Sys_AudioTone) { Audio_SplitTo8(s16, l, r, samples); return; }
+	if (!Sys_AudioTone && !Sys_AudioLoud) { Audio_SplitTo8(s16, l, r, samples); return; }
 	for (i = 0; i < samples; i++) {
-		a = (audio_tone(&tone_paula, Sys_AudioTone, 0, audio_dc16(0, (long)s16[2 * i])) + 64) >> 7;
-		b = (audio_tone(&tone_paula, Sys_AudioTone, 1, audio_dc16(1, (long)s16[2 * i + 1])) + 64) >> 7;
+		a = (audio_paula(0, audio_dc16(0, (long)s16[2 * i])) + 64) >> 7;
+		b = (audio_paula(1, audio_dc16(1, (long)s16[2 * i + 1])) + 64) >> 7;
 		l[i] = (signed char)(a > 127 ? 127 : a < -128 ? -128 : a);
 		r[i] = (signed char)(b > 127 ? 127 : b < -128 ? -128 : b);
 	}
@@ -186,7 +200,7 @@ static void paula_split14(const unsigned short *s16, int slot, int samples)
 		for (side = 0; side < 2; side++) {
 			v = audio_dc16(side, (long)s16[2 * i + side]);
 #ifdef USE_TONE
-			v = audio_tone(&tone_paula, Sys_AudioTone, side, v);
+			v = audio_paula(side, v);
 #endif
 			v >>= 1;                          /* 15 -> 14 bits: -8192..8191 */
 			if (v > 8191) v = 8191; else if (v < -8192) v = -8192;
@@ -227,7 +241,7 @@ static int paula_mono14(const unsigned short *s16, int slot, int samples)
 	for (i = 0; i < samples; i++) {
 		v = audio_dc16(0, (long)s16[2 * i]);
 #ifdef USE_TONE
-		v = audio_tone(&tone_paula, Sys_AudioTone, 0, v);
+		v = audio_paula(0, v);
 #endif
 		v >>= 1;                              /* 15 -> 14 bits, as paula_split14 */
 		if (v > 8191) v = 8191; else if (v < -8192) v = -8192;
@@ -687,7 +701,7 @@ static void Ahi_Queue(const unsigned short *s16, int samples)
 	if (Sys_AudioMono) {                          /* one side worked out, written to both (24 Dec 2026), as paula_mono14 */
 		ULONG *q = (ULONG *)d;
 		for (i = 0; i < samples; i++) {
-			ULONG v = (UWORD)audio_tone(&tone_hdmi, Sys_AudioTone, 0, audio_dc16(0, (long)s16[2 * i]));
+			ULONG v = (UWORD)audio_hdmi(0, audio_dc16(0, (long)s16[2 * i]));
 			*q++ = v << 16 | v;
 		}
 		Audio_DcX[1] = Audio_DcX[0]; Audio_DcY[1] = Audio_DcY[0];
@@ -695,8 +709,8 @@ static void Ahi_Queue(const unsigned short *s16, int samples)
 		tone_hdmi.y1[1] = tone_hdmi.y1[0]; tone_hdmi.y2[1] = tone_hdmi.y2[0];
 	} else
 	for (i = 0; i < samples; i++) {
-		d[2 * i] = (WORD)audio_tone(&tone_hdmi, Sys_AudioTone, 0, audio_dc16(0, (long)s16[2 * i]));
-		d[2 * i + 1] = (WORD)audio_tone(&tone_hdmi, Sys_AudioTone, 1, audio_dc16(1, (long)s16[2 * i + 1]));
+		d[2 * i] = (WORD)audio_hdmi(0, audio_dc16(0, (long)s16[2 * i]));
+		d[2 * i + 1] = (WORD)audio_hdmi(1, audio_dc16(1, (long)s16[2 * i + 1]));
 	}
 	for (; i < ahi_n; i++) {                      /* short block: hold the last level */
 		d[2 * i] = i ? d[2 * i - 2] : 0;
