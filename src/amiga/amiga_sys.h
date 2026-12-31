@@ -130,7 +130,9 @@ struct SysMenu {
 	int sidchip;             /* SID chip: 0 6581, 1 8580 */
 	int paula14;             /* Paula 14-bit (4 channels), the default */
 	int drivelight;          /* AmiC64: the drive 8 / tape light in the picture's corner (on by default) */
-	int palette;             /* AmiC64: 0 VICE's own, 1 Colodore, 2 Pepto (17 Dec 2026, 1.2) */
+	int palette;             /* AmiC64: 0 VICE's own, 1 Colodore, 2 Pepto (17 Dec 2026, 1.2), 3 Frodo (1.4) */
+	int agapos;              /* AmiC64: where the picture is on the AGA screen (Sys_AgaPos, 1.4) */
+	int button2;             /* AmiC64: a pad's second button is the joystick's up, for games that jump with it (1.4) */
 	int paddles;             /* AmiC64: the mouse in the C64's port 1: 0 none, 1 paddles (1.2), 2 a 1351 mouse (1.2.1) */
 	unsigned long rtgpref;   /* AmiC64: rtgmode= of these settings (Sys_RtgModePref when they're in use) */
 	int mouse_picked;        /* AmiC64: Controls > Mouse was used in this visit to the menu (the host clears it) */
@@ -278,6 +280,7 @@ void Sys_StallIrq(void);          /* the audio interrupt's look at who has the C
 void Sys_StallReport(long frame, unsigned long us);
 extern int Sys_PadType;             /* 0 standard 2-button joystick, 1 CD32 pad (no auto-detection) */
 extern int Sys_NoCD32;               /* NOCD32: port 2 as a plain 2-button joystick */
+extern int Sys_AgaPos;              /* AmiC64: WIDE on AGA: 0 as much border as fits, 1 half way, 2 the picture centred as on a normal screen */
 extern int Sys_PalAll;              /* PALALL: reload the whole palette every frame */
 extern int Sys_AllLines;            /* ALLLINES: convert every line every frame (no dirty-line tracking) */
 extern int Sys_SafeFlip;            /* SAFEFLIP: wait for the previous flip's messages before the next */

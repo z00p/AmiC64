@@ -1,4 +1,4 @@
-AmiC64 for Amiga 1.3 (30.12.2026)
+AmiC64 for Amiga 1.4 (31.12.2026)
 =================================
 Commodore 64 emulator for AGA and RTG Amigas, built on VICE 3.10.
 VICE (c) the VICE team; Amiga version by z00p. GPL-2.0 (see COPYING).
@@ -74,6 +74,13 @@ Games
       tool and AGA or RTG as a ToolType, then double-click it.
     From a Shell: AmiC64 RTG game.d64 (or AGA). MENU opens the menu first,
       PREFS=file uses that settings file, NOSOUND starts silent.
+  Zip files: pick a .zip as it is, or start one straight away. AmiC64
+  unpacks the game into the Unzipped drawer beside it and starts it. If
+  the .zip has several disks, or there's a .zip for each disk, they swap
+  with Amiga+F5 and F6 as usual. The drawer stays, as what a game saves to
+  its disk goes into the copy there. Delete the game's drawer to start
+  again with the originals. Other archives (.lha, .7z, .rar) have to be
+  unpacked first.
   Launchers (Lupa and the like): ONEGAME makes Help quit instead of opening
   the menu.
   If a game's file isn't there, the menu opens and says which.
@@ -108,9 +115,11 @@ The menu
             Import GameBase64
   Sound     sound on/off, SID quality and chip, tone, Louder, Paula 14-bit,
             Paula or AHI output and the AHI mode
-  Controls  keyboard as joystick, swap joystick ports, Pad 1 and Pad 2, USB
-            pads, mouse (paddles or 1351), key maps and the key map editor
-  Display   video mode, RTG mode, RTG scanlines, palette, drive light
+  Controls  keyboard as joystick, swap joystick ports, second button jumps,
+            mouse (paddles or 1351), Pad 1 and Pad 2, USB pads, key maps
+            and the key map editor
+  Display   video mode, RTG mode, RTG scanlines, palette, AGA picture, drive
+            light
   Save Prefs writes the settings to the icon's own file (AGA or RTG). Save
   for game keeps them for that game only, in the Game Prefs drawer; Forget
   for game deletes them again.
@@ -187,6 +196,14 @@ Tapes
   2 minutes rather than 6 and a half. Hold F9 to fast-forward by hand.
   Project > Rewind tape winds it back to the start.
 
+Cartridges that save
+  Some EasyFlash and GMod2 games save to the cartridge itself (high scores,
+  levels reached, saved games). AmiC64 keeps that in a file of its own in the
+  Saves drawer, named after the cartridge, and never changes the .crt. It's
+  written about a second after the game saves, and put back when you next use
+  the cartridge. To start afresh, delete the file with AmiC64 closed. Saves
+  that 1.3 or earlier wrote into a .crt are still there.
+
 RAM expansion
   A few games need a RAM expansion (a Commodore REU), Sonic the Hedgehog for
   one. Options > RAM expansion gives 512 KB or 16 MB from the next Power ON;
@@ -206,6 +223,10 @@ Joystick and pads
   the games that use that one. Pad 2 adds a second joystick in Amiga port 1
   for two players (port 1 is then no longer the mouse). CD32 pads work;
   try KTRL CD32+ if the buttons flicker.
+  Second button jumps (Controls): a C64 joystick has one button, so many
+  games jump with up. With this on, a pad's second button is up as well (on
+  a CD32 pad blue, yellow or green). Save for game keeps it for just that
+  game.
   Keyboard as joystick plays without a pad (cursor keys or the numeric pad).
   Mouse (Controls): any mouse, a USB one or one in Amiga port 1, goes in the
   C64's port 1 (port 2 with the ports swapped), which is then not a
@@ -237,9 +258,14 @@ Display
   screen, with the seven scanline settings (Display > RTG scanlines) and the
   screen mode under Display > RTG mode. On a 1080p or 720p output the menu
   opens big and sharp.
-  Palette (Display): Colodore (the default), Pepto or VICE. Colodore is
-  the modern measured one, warmer and brighter; Pepto is the classic,
-  slightly darker; VICE is the look of 1.0 and 1.1.
+  AGA picture (Display): Widest shows as much of the C64's border as AGA can,
+  which puts the picture a little left of the middle. If that bothers you on
+  a CRT, pick Centred: the picture is then where a normal Amiga screen is,
+  with less of the border on its right. A little to the right is in between.
+  Palette (Display): Colodore (the default), Pepto, Frodo or VICE. Colodore
+  is the modern measured one, warmer and brighter; Pepto is the classic,
+  slightly darker; Frodo has the strong colours of the old Frodo emulator;
+  VICE is the look of 1.0 and 1.1.
   Drive light: a small red light in the bottom right corner while the True
   1541 is working, with the track it's on beside it, and a green one while
   the tape motor runs (only with a tape in). Handy for games that load for
@@ -269,11 +295,30 @@ Credits
   Amiga side  display, sound, menu and pads from Arnold for Amiga (z00p);
               CD32 pad reading the FAmiga way (Afrotechmods)
   rtgfw       the RTG display framework (MIT, see LICENSE-rtgfw)
+  Palettes    Colodore and Pepto by Philip "Pepto" Timmermann, Frodo's by
+              Christian Bauer
 
 Licence
   GPL-2.0, as VICE (see COPYING). The source is on GitHub (z00p/AmiC64).
 
 History
+  1.4 (31.12.2026)  Quicker with the True 1541, also when Automatic brings
+                         it in: Lykia takes about a quarter less work a
+                         frame than on 1.3, and its slow moments while it
+                         loads are nearly all gone (timed on a PiStorm
+                         A1200, RTG). Quicker with games that leave a C64
+                         timer running at zero, such as Grand Prix Circuit
+                         (about a fifth less work) and VVVVV. EasyFlash and
+                         GMod2 games now save to a file in the Saves drawer,
+                         and the .crt is never changed. Before, EasyFlash
+                         saves were written into the .crt when you ejected it
+                         or quit, and GMod2 saves were lost.
+                         New: games in .zip files start as they are. The
+                         second button of a pad can be up, for games that
+                         jump with it (Controls). The AGA picture can be
+                         centred for a CRT, and there's a Frodo palette
+                         (both under Display). A file AmiC64 can't start
+                         now says so on the screen.
   1.3 (30.12.2026)  Drive 8 has a new setting, Automatic: quick loading,
                          and a whole 1541 takes over by itself when a game
                          needs one. New setups start with it. If you're

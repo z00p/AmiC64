@@ -29,7 +29,7 @@
 #include <stdarg.h>
 
 unsigned long __stack = 256 * 1024;   /* libnix: enlarge the stack at start */
-static const char ver[] __attribute__((used)) = "AmiC64 1.3 (VICE 3.10; Amiga layer from Arnold 2.2), GPL-2.0";
+static const char ver[] __attribute__((used)) = "AmiC64 1.4 (VICE 3.10; Amiga layer from Arnold 2.2), GPL-2.0";
 
 /* ---- diagnostic log ----
  * Buffered (15 Dec 2026): with the drawer on the NAS every flushed line was a network write of
@@ -183,7 +183,7 @@ static int flipped;               /* a ChangeScreenBuffer of this screen succeed
 static int CW, CH;                /* chunky size */
 static int SW, SH;                /* screen size (<= chunky) */
 static int XOFF, YOFF;            /* centring of the screen in the chunky buffer */
-static int side_cut;              /* AGA: pixels of the screen beyond the overscan window, each side */
+static int cut_l, cut_r;          /* AGA: pixels of the screen beyond the overscan window, left and right */
 /* Per chunky line, bit b set = buffer b still has to be converted. Lines are
  * marked by the core as it copies a changed line (Render_LineChangedHook); this
  * replaced a per-buffer shadow copy and a full-screen compare every frame,
@@ -433,6 +433,7 @@ static void c2p_line_sh(const unsigned char *src, struct BitMap *bm, int y, int 
 #endif
 int Sys_VShiftOn, Sys_NoVShift, Sys_VShiftOn_Last;
 int Sys_TallScreen, Sys_WideScreen;
+int Sys_AgaPos;
 static int TR;                       /* rows in each buffer's chip area (SH without vshift) */
 static int win_row[NBUF];            /* first row of the window shown */
 #ifdef VSHIFT
@@ -1177,7 +1178,7 @@ int Sys_OpenDisplay(int cw, int ch, int hires)
 {
 	struct Rectangle rect;
 	ULONG modeid = Sys_ModeID(hires ? HIRES_KEY : LORES_KEY);
-	int i, rw, rh, ntsc_max, wide_max;
+	int i, rw, rh, ntsc_max, wide_max, left;
 
 	CW = cw; CH = ch;
 	flipped = 0;
@@ -1239,7 +1240,21 @@ int Sys_OpenDisplay(int cw, int ch, int hires)
 		(int)rect.MinX, (int)rect.MinY, (int)rect.MaxX, (int)rect.MaxY, SW, SH, cw, ch, (unsigned long)AvailMem(MEMF_CHIP));
 	XOFF = (cw - SW) / 2;
 	YOFF = (ch - SH) / 2;
-	side_cut = SW > rw ? (SW - rw + 1) / 2 : 0;
+	left = ((ntsc_max || wide_max) ? rect.MinX : 0) + (rw - SW) / 2;
+	/* The widest window a mode has starts further left than it ends right (PAL: 36 pixels before a normal screen, 6
+	 * after it), so a picture centred in it sits 15 pixels left of where a normal screen is: off centre on a CRT TV (a
+	 * user, Dec 2026). Sys_AgaPos moves it there, half way or all of it; the right border then loses what the left gains. */
+	if (wide_max && Sys_AgaPos > 0) {
+		int mid = -(SW - 320) / 2;
+		left += Sys_AgaPos >= 2 ? mid - left : (mid - left) / 2;
+		if (left > rect.MinX) rect.MinX = left;   /* Intuition won't leave a gap in the window: it stops at -36 */
+	}
+	cut_l = wide_max && left < rect.MinX ? rect.MinX - left : 0;
+	cut_r = wide_max && left + SW - 1 > rect.MaxX ? left + SW - 1 - rect.MaxX : 0;
+	if (wide_max && Sys_AgaPos >= 2) {   /* a CRT hides the outer border: our messages and lights stay near the C64's own picture */
+		if (cut_l < -8 - left) cut_l = -8 - left;
+		if (cut_r < left + SW - 320) cut_r = left + SW - 320;
+	}
 #ifdef YOFF7   /* opt-in: moves every PAL picture (Sonic too) up one line */
 	/* PAL 256-line screen (21 Oct 2026): the usual full-height Plus picture
 	 * (Sonic GX, Bomb Jack GX, Goldorak, Frogger, Picrocs ...) is drawn on
@@ -1252,7 +1267,7 @@ int Sys_OpenDisplay(int cw, int ch, int hires)
 		SA_Width, SW, SA_Height, SH, SA_Depth, 8,
 		SA_DisplayID, modeid,
 		(ntsc_max || wide_max) ? SA_DClip : SA_Overscan, (ntsc_max || wide_max) ? (ULONG)&rect : OSCAN_STANDARD,
-		SA_Left, ((ntsc_max || wide_max) ? rect.MinX : 0) + (rw - SW) / 2, SA_Top, ((ntsc_max || wide_max) ? rect.MinY : 0) + (rh - SH) / 2,
+		SA_Left, left, SA_Top, ((ntsc_max || wide_max) ? rect.MinY : 0) + (rh - SH) / 2,
 		SA_Quiet, TRUE, SA_ShowTitle, FALSE, SA_Title, (ULONG)"AmiC64",
 		SA_Interleaved, TRUE,
 		TAG_DONE);
@@ -1554,7 +1569,7 @@ static void light_pens(void)
 static void shown_part(int *vx, int *vy, int *vw, int *vh)
 {
 	if (Sys_RtgActive) { *vx = (int)rtg_o.vis_x; *vy = (int)rtg_o.vis_y; *vw = (int)rtg_o.vis_w; *vh = (int)rtg_o.vis_h; }
-	else { *vx = XOFF + side_cut; *vy = YOFF; *vw = SW - 2 * side_cut; *vh = SH; }
+	else { *vx = XOFF + cut_l; *vy = YOFF; *vw = SW - cut_l - cut_r; *vh = SH; }
 }
 static void light_box(int *x0, int *y0)
 {

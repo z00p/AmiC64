@@ -52,6 +52,8 @@
 void amic64_fastboot_cancel(void);           /* amic64_autostart.c */
 const char *amic64_disks_flush(void);        /* amic64_diskcache.c */
 extern int amic64_disks_warn;
+#include "amic64_cartsave.h"
+#include "amic64_zip.h"
 
 struct SysMenu amic64_menu;
 int amic64_onegame;                          /* ONEGAME: Help quits (Lupa) */
@@ -74,7 +76,8 @@ static char state_game[64] = "BASIC";        /* the game the save states are for
 static const int vice_models[SYS_MODELS] = { C64MODEL_C64_PAL, C64MODEL_C64C_PAL, C64MODEL_C64_NTSC, C64MODEL_C64C_NTSC };
 static const char *const model_words[SYS_MODELS] = { "c64", "c64c", "c64ntsc", "c64cntsc" };
 static const char *const sidq_words[3] = { "high", "fast", "fastsid" };
-static const char *const palette_words[3] = { "vice", "colodore", "pepto" };
+static const char *const palette_words[4] = { "vice", "colodore", "pepto", "frodo" };
+static const char *const agapos_words[3] = { "widest", "right", "centred" };
 
 /* ---- settings ---- */
 
@@ -84,7 +87,7 @@ static void copy_settings(struct SysMenu *d, const struct SysMenu *s)
     d->model = s->model; d->truedrive = s->truedrive; d->diskwrite = s->diskwrite; d->joykeys = s->joykeys;
     d->swapports = s->swapports; d->pad = s->pad; d->pad2 = s->pad2; d->usbpads = s->usbpads; d->video = s->video;
     d->scan = s->scan; d->ahiout = s->ahiout; d->ahimode = s->ahimode; d->drivelight = s->drivelight;
-    d->reu = s->reu; d->autovideo = s->autovideo; d->fasttape = s->fasttape; d->fastload = s->fastload; d->palette = s->palette; d->paddles = s->paddles;
+    d->reu = s->reu; d->autovideo = s->autovideo; d->fasttape = s->fasttape; d->fastload = s->fastload; d->palette = s->palette; d->agapos = s->agapos; d->button2 = s->button2; d->paddles = s->paddles;
     d->rtgpref = s->rtgpref;
     strcpy(d->remap, s->remap);
 }
@@ -95,7 +98,7 @@ static void copy_settings(struct SysMenu *d, const struct SysMenu *s)
  * game's prefs file isn't touched. */
 #define PICKS(X) X(sound) X(tone) X(loud) X(paula14) X(sidq) X(sidchip) X(model) X(truedrive) X(diskwrite) X(joykeys) \
     X(swapports) X(pad) X(pad2) X(usbpads) X(video) X(scan) X(ahiout) X(ahimode) X(drivelight) X(reu) X(autovideo) \
-    X(fasttape) X(fastload) X(palette) X(paddles) X(rtgpref)
+    X(fasttape) X(fastload) X(palette) X(agapos) X(button2) X(paddles) X(rtgpref)
 #define X(f) PICK_##f,
 enum { PICKS(X) PICK_remap };
 #undef X
@@ -184,7 +187,8 @@ static int setting(struct SysMenu *m, const char *name, const char *v)
     else if (word_is(name, "autovideo")) m->autovideo = atoi(v) != 0;
     else if (word_is(name, "fasttape")) m->fasttape = atoi(v) != 0;
     else if (word_is(name, "fastload")) m->fastload = atoi(v) != 0;
-    else if (word_is(name, "palette")) { if ((i = word_of(v, palette_words, 3)) >= 0) m->palette = i; }
+    else if (word_is(name, "palette")) { if ((i = word_of(v, palette_words, 4)) >= 0) m->palette = i; }
+    else if (word_is(name, "agapicture")) { if ((i = word_of(v, agapos_words, 3)) >= 0) m->agapos = i; }
     else if (word_is(name, "reu")) {         /* KB: VICE's sizes are 128..16384, powers of two */
         int k = 128;
         i = atoi(v);
@@ -197,6 +201,7 @@ static int setting(struct SysMenu *m, const char *name, const char *v)
     else if (word_is(name, "drive")) m->truedrive = word_is(v, "auto") || atoi(v) == 2 ? 2 : word_is(v, "true") || atoi(v) == 1;
     else if (word_is(name, "diskwrite")) m->diskwrite = atoi(v) != 0;
     else if (word_is(name, "joykeys")) { i = atoi(v); if (i >= 0 && i <= 3) m->joykeys = i; }
+    else if (word_is(name, "button2")) m->button2 = word_is(v, "up") || atoi(v) == 1;
     else if (word_is(name, "swapports")) m->swapports = atoi(v) != 0;
     else if (word_is(name, "paddles")) { int p = atoi(v); m->paddles = p >= 0 && p <= 2 ? p : 1; }   /* 2: a 1351 mouse */
     else if (word_is(name, "pad")) { i = atoi(v); if (i >= 0 && i <= 2) m->pad = i; }
@@ -239,13 +244,13 @@ static int save_file(const struct SysMenu *m, const char *name, const char *what
     fprintf(f, "sound=%d\ntone=%s\nlouder=%d\npaula14=%d\nsoundout=%s\n", m->sound, Sys_ToneWords[m->tone >= 0 && m->tone <= 2 ? m->tone : 0], m->loud,
             m->paula14, m->ahiout ? "ahi" : "paula");
     if (m->ahimode) fprintf(f, "ahimode=$%08lX\n", m->ahimode); else fprintf(f, "ahimode=auto\n");
-    fprintf(f, "joykeys=%d\nswapports=%d\npaddles=%d\npad=%d\npad2=%s\nusbpads=%d\n", m->joykeys, m->swapports, m->paddles, m->pad,
+    fprintf(f, "joykeys=%d\nswapports=%d\nbutton2=%s\npaddles=%d\npad=%d\npad2=%s\nusbpads=%d\n", m->joykeys, m->swapports, m->button2 ? "up" : "off", m->paddles, m->pad,
             Sys_Pad2Words[m->pad2 >= 0 && m->pad2 < SYS_PAD2_TYPES ? m->pad2 : 0], m->usbpads);
     fprintf(f, "video=%s\nscanlines=%s\n", Sys_VideoNames[m->video >= 0 && m->video <= 2 ? m->video : 0],
             Sys_ScanWords[m->scan > 0 && m->scan < SYS_SCANS ? m->scan : 0]);
     if (Sys_RtgModePref) fprintf(f, "rtgmode=$%08lX\n", Sys_RtgModePref); else fprintf(f, "rtgmode=auto\n");
-    fprintf(f, "drivelight=%d\nreu=%d\nautovideo=%d\nfasttape=%d\nfastload=%d\npalette=%s\n", m->drivelight, m->reu, m->autovideo, m->fasttape, m->fastload,
-            palette_words[m->palette > 0 && m->palette <= 2 ? m->palette : 0]);
+    fprintf(f, "drivelight=%d\nreu=%d\nautovideo=%d\nfasttape=%d\nfastload=%d\npalette=%s\nagapicture=%s\n", m->drivelight, m->reu, m->autovideo, m->fasttape, m->fastload,
+            palette_words[m->palette > 0 && m->palette <= 3 ? m->palette : 0], agapos_words[m->agapos > 0 && m->agapos <= 2 ? m->agapos : 0]);
     fprintf(f, "remap=%s\n", m->remap);
     if (m->gamesdir[0]) fprintf(f, "gamesdir=%s\n", m->gamesdir);
     fclose(f);
@@ -284,6 +289,7 @@ static void find_game(char *out, int size)
     if (p == NULL) return;
     if (amic64_menu.disk_n > 1 && (amic64_menu.disk_tape ? p == amic64_menu.tape : p == amic64_menu.diska))
         p = amic64_menu.disk_path[0];        /* a disk set or a tape's sides: by the first */
+    if (amic64_zip_game(p, out, size)) return;   /* from a .zip: by the .zip's name */
     strncpy(out, (const char *)FilePart((STRPTR)p), (size_t)size - 1);
     out[size - 1] = 0;
     if ((dot = strrchr(out, '.')) != NULL && dot != out) *dot = 0;
@@ -300,6 +306,7 @@ static void game_prefs_path(char *out)
  * which comes back at the next Power ON unless the user changed the model since */
 static int gb64_set = -1, gb64_user = -1;
 static void say(const char *t);
+static int media_zips(struct SysMenu *m);
 
 static void gb64_apply(void)
 {
@@ -385,44 +392,6 @@ static void game_prefs_apply(void)
  * lists them. Prefs and save states go by the set's first disk. */
 static char set_for[SYS_PATH];               /* the disk the set was last worked out for */
 
-/* where a's disk number or letter is: its value (1..), *at its offset, *len its length; 0 if none */
-static int disk_mark(const char *a, const char *b, int *at, int *len)
-{
-    int l = 0, i, va = 0, vb = 0, la = 0, lb = 0;
-    char pre[16];
-    while (a[l] && tolower((unsigned char)a[l]) == tolower((unsigned char)b[l])) l++;
-    while (l > 0 && isdigit((unsigned char)a[l - 1]) && isdigit((unsigned char)b[l - 1])) l--;
-    if (isdigit((unsigned char)a[l]) && isdigit((unsigned char)b[l])) {
-        while (isdigit((unsigned char)a[l + la])) va = va * 10 + a[l + la++] - '0';
-        while (isdigit((unsigned char)b[l + lb])) vb = vb * 10 + b[l + lb++] - '0';
-        if (va == 0 || vb == 0 || va > 99 || vb > 99) return 0;
-    } else if (isalpha((unsigned char)a[l]) && isalpha((unsigned char)b[l])) {
-        va = tolower((unsigned char)a[l]) - 'a' + 1; vb = tolower((unsigned char)b[l]) - 'a' + 1;
-        la = lb = 1;
-        if (va > 8 || vb > 8 || isalnum((unsigned char)a[l + 1]) || isalnum((unsigned char)b[l + 1])) return 0;
-    } else return 0;
-    if (va == vb || !word_is(a + l + la, b + l + lb)) return 0;   /* the rest (and the extension) the same */
-    /* the word before it: up to 15 letters back, past spaces, _ - ( [ */
-    i = l;
-    while (i > 0 && strchr(" _-([", a[i - 1])) i--;
-    {
-        int e = i, s = i, k;
-        while (s > 0 && isalpha((unsigned char)a[s - 1]) && e - s < 15) s--;
-        for (k = 0; k < e - s; k++) pre[k] = (char)tolower((unsigned char)a[s + k]);
-        pre[e - s] = 0;
-        if (!strcmp(pre, "disk") || !strcmp(pre, "disc") || !strcmp(pre, "side") || !strcmp(pre, "part")
-            || !strcmp(pre, "dsk") || (pre[0] && !pre[1] && strchr("sd", pre[0]) && (s == 0 || !isalnum((unsigned char)a[s - 1])))
-            || (strlen(pre) > 4 && (!strcmp(pre + strlen(pre) - 4, "disk") || !strcmp(pre + strlen(pre) - 4, "side")))) {
-            *at = l; *len = la; return va;
-        }
-    }
-    if (!strncmp(a + l + la, " of ", 4) || !strncmp(a + l + la, " OF ", 4)) { *at = l; *len = la; return va; }
-    if (la == 1 && isalpha((unsigned char)a[l]) && l > 0 && (a[l - 1] == '-' || a[l - 1] == '_') && a[l + 1] == '.') {
-        *at = l; *len = la; return va;       /* "game-a.d64", "game_b.d64" */
-    }
-    return 0;
-}
-
 /* the set follows the disk in drive 8, or with none there the tape ("Side 1", "Side 2") */
 static void disk_set_follow(void)
 {
@@ -453,8 +422,8 @@ static void disk_set_follow(void)
             const char *f = (const char *)fib->fib_FileName;
             int v, mv;
             if (fib->fib_DirEntryType >= 0 || word_is(f, name)) continue;
-            if ((v = disk_mark(f, name, &at, &len)) == 0) continue;
-            mv = disk_mark(name, f, &at, &len);
+            if ((v = amic64_disk_mark(f, name, &at, &len)) == 0) continue;
+            mv = amic64_disk_mark(name, f, &at, &len);
             if (set_at >= 0 && at != set_at) continue;   /* "Disk 1 Side A": the disk or the side varies, not both */
             set_at = at;
             mine = mv;
@@ -581,6 +550,7 @@ static void apply_settings(void)
     Sys_Pad2Type = m->pad2;
     Sys_UsbPads = m->usbpads;
     Sys_VideoMode = m->video;
+    Sys_AgaPos = m->agapos;
     Sys_RtgWanted = m->rtg;
     rtgmode_follow(m);
     Sys_RtgScan = m->scan;
@@ -680,6 +650,17 @@ static void apply_media(int start)
     }
 }
 
+/* VICE knows no such file: it only wrote that in its log, and the C64 sat at READY (a user, Dec 2026) */
+static void started_ok(int r, const char *name)
+{
+    char msg[80];
+    if (r >= 0) return;
+    snprintf(msg, sizeof msg, "%.36s isn't a C64 file AmiC64 can start.", (const char *)FilePart((STRPTR)name));
+    Sys_Log("power on: %s", msg);
+    say(msg);
+    Sys_OsdMessage("Not a C64 file");
+}
+
 /* Power ON: the model, the game's prefs, then the media from the cartridge down */
 static void power_on(void)
 {
@@ -714,7 +695,7 @@ static void power_on(void)
     strcpy(applied[2], m->diskb);
     if (m->diskb[0]) {
         apply_media(1);
-        autostart_autodetect(m->diskb, NULL, 0, AUTOSTART_MODE_RUN);
+        started_ok(autostart_autodetect(m->diskb, NULL, 0, AUTOSTART_MODE_RUN), m->diskb);
         Sys_Log("power on: program %s", m->diskb);
     } else if (m->diska[0]) {
         strcpy(applied[1], m->diska);        /* autostart attaches it */
@@ -725,12 +706,12 @@ static void power_on(void)
             amic64_fastboot_arm();           /* the first file through the virtual drive (amic64_autostart.c) */
             Sys_Log("power on: fast first load");
         }
-        autostart_autodetect(m->diska, NULL, 0, AUTOSTART_MODE_RUN);
+        started_ok(autostart_autodetect(m->diska, NULL, 0, AUTOSTART_MODE_RUN), m->diska);
         Sys_Log("power on: disk %s", m->diska);
     } else if (m->tape[0]) {
         strcpy(applied[3], m->tape);
         apply_media(1);
-        autostart_autodetect(m->tape, NULL, 0, AUTOSTART_MODE_RUN);
+        started_ok(autostart_autodetect(m->tape, NULL, 0, AUTOSTART_MODE_RUN), m->tape);
         Sys_Log("power on: tape %s", m->tape);
     } else {
         apply_media(1);
@@ -989,6 +970,8 @@ void amic64_menu_run(void)
             say(t);
         }
         amic64_disks_warn = 0;
+        if (!amic64_cartsave_flush()) say("The game's save isn't written yet: can't write to Saves. Tried again later.");
+        amic64_cartsave_warn = 0;
     }
 again:
     amic64_hold_display = 0;
@@ -1008,6 +991,8 @@ again:
             amic64_quit(0);
             return;
         }
+        if ((action == SYS_MENU_POWER || action == SYS_MENU_CONTINUE || action == SYS_MENU_RESET || action == SYS_MENU_SAVEGAME
+             || action == SYS_MENU_SAVESTATE || action == SYS_MENU_LOADSTATE) && !media_zips(m)) continue;
         if (action == SYS_MENU_SAVE) {
             int keep = m->model;
             if (gb64_set >= 0 && m->model == gb64_set) m->model = gb64_user;   /* the user's model, not GameBase64's */
@@ -1175,7 +1160,7 @@ static const char *c64_roms_bad(void)
  * or 0 when it isn't a launcher. (15 Dec 2026: a launcher picked as the disk loaded nothing.) */
 static int launcher_game(const char *path, char *out)
 {
-    static const char *exts[] = { ".d64", ".g64", ".x64", ".d71", ".d81", ".crt", ".prg", ".p00", ".t64", ".tap", NULL };
+    static const char *exts[] = { ".d64", ".g64", ".x64", ".d71", ".d81", ".crt", ".prg", ".p00", ".t64", ".tap", ".zip", NULL };
     char buf[2048], *line, *next, *q, *e;
     BPTR fh;
     LONG n;
@@ -1239,6 +1224,35 @@ static void media_launchers(struct SysMenu *m)
             Sys_Log("media: %s moved to the %s slot", game, to == 0 ? "cartridge" : to == 1 ? "disk" : to == 2 ? "program" : "tape");
         }
     }
+}
+
+/* A .zip in a media field: the game in it goes in instead (amic64_zip.c). 0 if one can't be opened: the menu says why, and
+ * the slot has again what was in it. Before anything else looks at the fields. */
+static int media_zips(struct SysMenu *m)
+{
+    char game[SYS_PATH], msg[sizeof m->status];
+    int k;
+    for (k = 0; k < 4; k++) {
+        char *f = media_field(m, k);
+        if (launcher_game(f, game)) strcpy(f, game);
+        if (amic64_zip_is(f)) {
+            snprintf(msg, sizeof msg, "Opening %.60s...", (const char *)FilePart((STRPTR)f));
+            Sys_MenuStatus(msg);
+            if (amic64_zip_open(f, k, game, (int)sizeof game, msg, (int)sizeof msg)) {
+                f[0] = 0;
+                strcpy(media_field(m, media_kind(game)), game);
+                if (msg[0]) say(msg);
+                continue;
+            }
+        } else if (amic64_zip_other(f)) {
+            snprintf(msg, sizeof msg, "AmiC64 opens .zip, not %.8s: unpack %.36s first.", strrchr(f, '.'), (const char *)FilePart((STRPTR)f));
+        } else continue;
+        Sys_Log("media: %s", msg);
+        say(msg);
+        strcpy(f, applied[k]);
+        return 0;
+    }
+    return 1;
 }
 
 static void take_media(const char *name)
@@ -1375,6 +1389,9 @@ void amic64_ui_first_frame(void)
             say(amic64_onegame ? "Ready." : "Ready: insert a game and press Power ON.");
         }
         amic64_onegame = 0;                  /* the menu was asked for: Help comes back here */
+        amic64_menu_run();
+    } else if (!media_zips(&amic64_menu)) {
+        amic64_onegame = 0;                  /* it can't be opened: the menu says why */
         amic64_menu_run();
     } else {
         power_on();

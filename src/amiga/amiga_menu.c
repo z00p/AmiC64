@@ -74,7 +74,9 @@ enum { M_NONE, M_LOADCART, M_LOADA, M_LOADB, M_EJECTALL, M_KEYS, M_SHOT, M_SAVE,
        M_LOUD,       /* AmiC64: Sound > Louder */
        M_TONE0, M_TONE1, M_TONE2,   /* Sound tone, Paula and HDMI (hdmifilt) */
        M_LIGHT,      /* AmiC64: Display > Drive light (15 Dec 2026) */
-       M_PAL0, M_PAL1, M_PAL2,   /* AmiC64: Display > Palette (1.2) */
+       M_PAL0, M_PAL1, M_PAL2, M_PAL3,   /* AmiC64: Display > Palette (1.2) */
+       M_BUTTON2,    /* AmiC64: Controls > Second button jumps (1.4) */
+       M_AGAPOS0, M_AGAPOS1, M_AGAPOS2,   /* AmiC64: Display > AGA picture (1.4) */
        M_MOUSE0, M_MOUSE1, M_MOUSE2,   /* AmiC64: Controls > Mouse: off, paddles (1.2), 1351 mouse (1.2.1) */
        M_AUTOVIDEO, M_GB64,   /* AmiC64: Options > PAL/NTSC from GameBase64, Import GameBase64... */
        M_REU0, M_REU1, M_REU2,   /* AmiC64: Options > RAM expansion: none, 512 KB, 16 MB */
@@ -251,6 +253,7 @@ static struct NewMenu nm[] = {
 	{ NM_SUB, (STRPTR)"Numeric pad 8 4 6 2 + 0 fire", NULL, CHECKIT, X(2), (APTR)M_JOY2 },
 	{ NM_SUB, (STRPTR)"Cursors + Right Amiga fire", NULL, CHECKIT, X(3), (APTR)M_JOY3 },
 	{ NM_ITEM, (STRPTR)"Swap joystick ports", (STRPTR)"J", CHECKIT | MENUTOGGLE, 0, (APTR)M_SWAP },
+	{ NM_ITEM, (STRPTR)"Second button jumps (up)", NULL, CHECKIT | MENUTOGGLE, 0, (APTR)M_BUTTON2 },
 	{ NM_ITEM, (STRPTR)"Mouse", NULL, 0, 0, NULL },
 	{ NM_SUB, (STRPTR)"Off (port 1 is a joystick)", NULL, CHECKIT, X(0), (APTR)M_MOUSE0 },
 	{ NM_SUB, (STRPTR)"Paddles (Arkanoid...)", NULL, CHECKIT, X(1), (APTR)M_MOUSE1 },
@@ -288,6 +291,11 @@ static struct NewMenu nm[] = {
 	{ NM_SUB, (STRPTR)"VICE", NULL, CHECKIT, X(0), (APTR)M_PAL0 },
 	{ NM_SUB, (STRPTR)"Colodore", NULL, CHECKIT, X(1), (APTR)M_PAL1 },
 	{ NM_SUB, (STRPTR)"Pepto", NULL, CHECKIT, X(2), (APTR)M_PAL2 },
+	{ NM_SUB, (STRPTR)"Frodo", NULL, CHECKIT, X(3), (APTR)M_PAL3 },
+	{ NM_ITEM, (STRPTR)"AGA picture", NULL, 0, 0, NULL },
+	{ NM_SUB, (STRPTR)"Widest (all the border that fits)", NULL, CHECKIT, X(0), (APTR)M_AGAPOS0 },
+	{ NM_SUB, (STRPTR)"A little to the right", NULL, CHECKIT, X(1), (APTR)M_AGAPOS1 },
+	{ NM_SUB, (STRPTR)"Centred (for a CRT)", NULL, CHECKIT, X(2), (APTR)M_AGAPOS2 },
 	{ NM_ITEM, (STRPTR)"Drive light", NULL, CHECKIT | MENUTOGGLE, 0, (APTR)M_LIGHT },
 	{ NM_END, NULL, NULL, 0, 0, NULL }
 };
@@ -567,6 +575,7 @@ static int ask_file(const char *title, char *buf, struct SysMenu *m, int kind)
 	if (kind != 4 || ParsePatternNoCase((STRPTR)"#?.mdb", (STRPTR)pat, sizeof pat) < 0) pat[0] = 0;
 	strcpy(drawer, buf);
 	p = (char *)PathPart((STRPTR)drawer); *p = 0;
+	if (!strncmp(drawer, "PROGDIR:Unzipped/", 17)) drawer[0] = 0;   /* AmiC64: a game from a .zip: where the .zip was, not where it went */
 	if (!drawer[0] && last[kind][0]) strcpy(drawer, last[kind]);
 	if (!drawer[0] && m->gamesdir[0] && dir_ok(m->gamesdir)) {
 		strcpy(drawer, m->gamesdir);
@@ -582,7 +591,7 @@ static int ask_file(const char *title, char *buf, struct SysMenu *m, int kind)
 	}
 	fr = AllocAslRequestTags(ASL_FileRequest,
 		ASLFR_TitleText, (ULONG)title, ASLFR_Window, (ULONG)mwin, ASLFR_Screen, (ULONG)mscr,   /* on the menu's own screen (RTG or AGA) */
-		ASLFR_InitialDrawer, (ULONG)drawer, ASLFR_InitialFile, (ULONG)FilePart((STRPTR)buf),
+		ASLFR_InitialDrawer, (ULONG)drawer, ASLFR_InitialFile, (ULONG)(strncmp(buf, "PROGDIR:Unzipped/", 17) ? (const char *)FilePart((STRPTR)buf) : ""),
 		ASLFR_RejectIcons, TRUE, pat[0] ? ASLFR_AcceptPattern : TAG_IGNORE, (ULONG)pat, TAG_DONE);
 	if (!fr) return 0;
 	if (AslRequest(fr, NULL) && fr->fr_File[0]) {
@@ -871,7 +880,8 @@ static void set_checks(struct SysMenu *m)
 	             M_DRV0 + (m->truedrive > 0 && m->truedrive <= 2 ? m->truedrive : 0), M_VIDAUTO + video_of(m), M_MODEL0 + model_of(m),
 	             M_SCAN0 + (m->scan > 0 && m->scan < SYS_SCANS ? m->scan : 0),
 	             M_TONE0 + (m->tone > 0 && m->tone <= 2 ? m->tone : 0),
-	             M_PAL0 + (m->palette > 0 && m->palette <= 2 ? m->palette : 0),
+	             M_PAL0 + (m->palette > 0 && m->palette <= 3 ? m->palette : 0),
+	             M_AGAPOS0 + (m->agapos > 0 && m->agapos <= 2 ? m->agapos : 0),
 	             M_MOUSE0 + (m->paddles > 0 && m->paddles <= 2 ? m->paddles : 0)
 #ifndef NO_PAD2
 	             , M_P2_0 + PAD2_IX(m)
@@ -888,6 +898,7 @@ static void set_checks(struct SysMenu *m)
 		if (id == M_LIGHT) want = m->drivelight ? 1 : 0;
 		if (id == M_AUTOVIDEO) want = m->autovideo ? 1 : 0;
 		if (id >= M_REU0 && id <= M_REU2) want = id - M_REU0 == (m->reu >= 16384 ? 2 : m->reu > 0 ? 1 : 0);
+		if (id == M_BUTTON2) want = m->button2 ? 1 : 0;
 		if (id == M_SWAP) want = m->swapports ? 1 : 0;
 		if (id == M_SOUND) want = m->sound ? 1 : 0;
 		if (id == M_HIRES) want = m->hires ? 1 : 0;
@@ -1102,9 +1113,9 @@ static int open_menu(struct SysMenu *m)
 	{
 	extern const char Sys_Built[];   /* this build, not this file: made by CMake at every build */
 #ifdef AMIC64_TESTNAME   /* a test build says which one it is (cmake -DAMIC64_TESTNAME=name) */
-	sprintf(wintitle, "AmiC64 1.3 test build " AMIC64_TESTNAME " - VICE 3.10 - built %.17s", Sys_Built);
+	sprintf(wintitle, "AmiC64 1.4 test build " AMIC64_TESTNAME " - VICE 3.10 - built %.17s", Sys_Built);
 #else
-	sprintf(wintitle, "AmiC64 1.3 for Amiga - core: VICE 3.10 - built %.11s", Sys_Built);
+	sprintf(wintitle, "AmiC64 1.4 for Amiga - core: VICE 3.10 - built %.11s", Sys_Built);
 #endif
 	}
 #ifndef NO_BIGMENU
@@ -1337,10 +1348,10 @@ static void edit_keymap(struct SysMenu *m)
 	ActivateWindow(mwin);   /* the editor was the active window: give the keyboard back */
 	draw_settings(m);
 }
-static void ask_cart(struct SysMenu *m) { take_strings(m); if (ask_file("Insert cartridge (.crt)", m->cart, m, 0)) set_string(G_CART, m->cart); }
-static void ask_disk(struct SysMenu *m) { take_strings(m); if (ask_file("Disk for drive 8 (.d64, .g64)", m->diska, m, 1)) set_string(G_DISKA, m->diska); }
-static void ask_prg(struct SysMenu *m) { take_strings(m); if (ask_file("Load program (.prg, .p00, .t64)", m->diskb, m, 2)) set_string(G_DISKB, m->diskb); }
-static void ask_tape(struct SysMenu *m) { take_strings(m); if (ask_file("Insert tape (.tap, .t64)", m->tape, m, 3)) set_string(G_TAPE, m->tape); }
+static void ask_cart(struct SysMenu *m) { take_strings(m); if (ask_file("Insert cartridge (.crt, .zip)", m->cart, m, 0)) set_string(G_CART, m->cart); }
+static void ask_disk(struct SysMenu *m) { take_strings(m); if (ask_file("Disk for drive 8 (.d64, .g64, .zip)", m->diska, m, 1)) set_string(G_DISKA, m->diska); }
+static void ask_prg(struct SysMenu *m) { take_strings(m); if (ask_file("Load program (.prg, .p00, .t64, .zip)", m->diskb, m, 2)) set_string(G_DISKB, m->diskb); }
+static void ask_tape(struct SysMenu *m) { take_strings(m); if (ask_file("Insert tape (.tap, .t64, .zip)", m->tape, m, 3)) set_string(G_TAPE, m->tape); }
 static void drive_status(struct SysMenu *m)
 {
 	status(m->truedrive == 2 ? "Drive 8: automatic. Quick, and the true 1541 takes over if a game needs it."
@@ -1500,10 +1511,16 @@ static int menu_pick(struct SysMenu *m, struct MenuItem *item)
 	case M_GB64:
 		if (ask_file("GameBase64's database (GBC_v19.mdb)", m->gb64file, m, 4)) return SYS_MENU_GB64;
 		break;
-	case M_PAL0: case M_PAL1: case M_PAL2:
+	case M_AGAPOS0: case M_AGAPOS1: case M_AGAPOS2:
+		m->agapos = id - M_AGAPOS0;
+		status(m->agapos == 2 ? "AGA picture: centred, as a normal Amiga screen. Less of the right border."
+		     : m->agapos == 1 ? "AGA picture: a little to the right, between Widest and Centred." : "AGA picture: as much of the C64's border as AGA can show.");
+		break;
+	case M_PAL0: case M_PAL1: case M_PAL2: case M_PAL3:
 		m->palette = id - M_PAL0;
 		status(m->palette == 1 ? "Palette: Colodore (measured from a real C64, brighter)."
-		     : m->palette == 2 ? "Palette: Pepto (the classic measured PAL colours)." : "Palette: VICE's own.");
+		     : m->palette == 2 ? "Palette: Pepto (the classic measured PAL colours)."
+		     : m->palette == 3 ? "Palette: Frodo (the strong colours of the Frodo emulator)." : "Palette: VICE's own.");
 		break;
 	case M_LIGHT: m->drivelight = checked;
 		status(checked ? "Drive light on: red while the True 1541 works, green while the tape turns."
@@ -1514,6 +1531,9 @@ static int menu_pick(struct SysMenu *m, struct MenuItem *item)
 		status(m->paddles == 1 ? "Mouse as paddles: any mouse turns the port 1 paddles, the buttons are fire."
 		     : m->paddles == 2 ? "1351 mouse: any mouse is a C64 mouse in port 1 (GEOS, paint programs)."
 		     : "Mouse off: port 1 is a joystick again.");
+		break;
+	case M_BUTTON2: m->button2 = checked;
+		status(checked ? "Second button: up, for games that jump with it. Save for game keeps it." : "Second button off: it does nothing.");
 		break;
 	case M_SWAP: m->swapports = checked;
 		status(checked ? "Joystick ports swapped: Pad 1 is the C64's port 1." : "Joystick in the C64's port 2 (most games).");

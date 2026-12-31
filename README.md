@@ -52,7 +52,9 @@ Screenshots from VICE's x64, the core AmiC64 runs. Games are their makers' own; 
 
 - `src/amic64`: the emulator's Amiga side (start-up, menu actions, display and sound hooks, save
   states, disk images in RAM). `amic64_autodrive.c` is the Automatic drive: the true 1541 waits behind the virtual
-  drive and takes over at the first command only a real one can answer.
+  drive and takes over at the first command only a real one can answer. `amic64_cartsave.c` keeps what games save
+  on their cartridge in a file of its own, and `amic64_zip.c` opens games in .zip files (tested on the PC by
+  `tools/phase2/zip_test.sh`).
 - `src/amiga`: the Amiga layer (display, sound, menu, pads), from Arnold for Amiga. See
   `src/amiga/SOURCE.txt`.
 - `tools/phase2/amiga`: the CMake build for the Amiga.
@@ -104,4 +106,4 @@ get the plain build.
 
 VICE: the VICE team, with reSID by Dag Lem. KVICE: krabobmkd. The first Amiga VICE: AmiDog. The
 Amiga layer: Arnold for Amiga, with CD32 pad reading the FAmiga way (Afrotechmods). rtgfw: MIT
-(`src/amiga/rtgfw`).
+(`src/amiga/rtgfw`). Palettes: Colodore and Pepto by Philip "Pepto" Timmermann, Frodo's by Christian Bauer.

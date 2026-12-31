@@ -2,7 +2,7 @@ Short:        C64 emulator (VICE) for PiStorm/Emu68
 Author:       the VICE team, krabobmkd (KVICE), z00p
 Uploader:     z00p
 Type:         misc/emu
-Version:      1.3
+Version:      1.4
 Architecture: m68k-amigaos >= 3.1.0
 Requires:     PiStorm with Emu68 (a 68060 is too slow), AGA or RTG, C64 ROMs
 Distribution: Aminet
@@ -20,6 +20,22 @@ Highlights
 - Easy to use: a proper menu, settings per game, save states, CD32 and
   USB pads, and fast tape and disk loading so you're not left waiting.
 - Full speed on a PiStorm A1200, on AGA or RTG.
+
+New in 1.4
+----------
+- Quicker with the True 1541, also when Automatic brings it in. Lykia takes
+  about a quarter less work a frame than on 1.3, and its slow moments while
+  it loads are nearly all gone (timed on a PiStorm A1200, RTG).
+- Quicker with games that leave a C64 timer running at zero, such as Grand
+  Prix Circuit (about a fifth less work a frame) and VVVVV.
+- Cartridge saves: EasyFlash and GMod2 games now save to a file of their
+  own in the Saves drawer, and the .crt is never changed. GMod2 saves used
+  to be lost.
+- Zip files: pick a .zip and the game in it starts, with all its disks.
+- Second button jumps: a pad's second button can be up, for the games that
+  jump with it.
+- AGA picture: can be centred for a CRT TV (Display > AGA picture).
+- A Frodo palette.
 
 New in 1.3
 ----------
@@ -105,11 +121,13 @@ What's in it
 - A quick virtual drive, a whole True 1541 for fast loaders and
   copy-protected disks, or Automatic: quick until a game needs the 1541.
 - Disks (.d64, .g64), tapes (.tap, .t64), cartridges (.crt) and programs
-  (.prg). Multi-disk games and two-sided tapes swap with Amiga+F5/F6.
+  (.prg), also in .zip files. Multi-disk games and two-sided tapes swap
+  with Amiga+F5/F6.
 - reSID sound (High quality at twice the rate, or Fast), 6581 or 8580,
   Paula 8-bit or 14-bit, or AHI.
 - AGA with the C64's whole border; RTG on an 8-bit screen with seven
   scanline settings. On RTG at 1080p or 720p the menu opens big.
+- Cartridge games that save (EasyFlash, GMod2) keep it in the Saves drawer.
 - Four save states a game, two joysticks, CD32 and USB pads, keyboard as
   joystick, mouse as paddles or a 1351, and a key map editor.
 - PAL or NTSC picked per game from your own copy of GameBase64.
@@ -149,3 +167,4 @@ VICE: the VICE team (www.vice-emu.org), with reSID by Dag Lem. KVICE:
 krabobmkd. The first Amiga VICE: AmiDog. The Amiga side comes from
 Arnold for Amiga; CD32 pad reading the FAmiga way (Afrotechmods). rtgfw
 (MIT). Colodore and Pepto palettes: Philip "Pepto" Timmermann.
+Frodo palette: Christian Bauer.

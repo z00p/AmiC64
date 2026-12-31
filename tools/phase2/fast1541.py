@@ -9,7 +9,8 @@ rotation.c        the .g64 read-circuit loop keeps its state in locals for the w
                   reference count (a 64-bit division by the RPM) is cached per drive and worked out
                   again only when the RPM changes; the simple (.d64) path's rpm scale likewise; the
                   AMIGA_M68K wobble step comes from a table of the same truncated values (no 64-bit
-                  division in libgcc at every rotation call)
+                  division in libgcc at every rotation call); rotation_quick(): the usual .d64 read call in
+                  32-bit sums with its state in locals (lockstep-proven, the synclock mode)
 memiec.c          the 1540/1541/1541-II RAM and ROM pages get fetch limits, so the drive CPU reads its
                   opcodes straight from memory instead of through 2-3 table calls an instruction
 6510core_drive.c  6510core.c for the drive only: that direct fetch sets the open-bus latch
@@ -18,7 +19,9 @@ drivecpu.c        includes 6510core_drive.c; zero page, stack and RAM ($0000-$07
                   the 1540/1541/1541-II go straight to drive_ram, setting the latch as the handlers do,
                   when no monitor watchpoints are on; G-idle: whole passes of the DOS idle loop that are
                   proven to repeat are skipped up to the next alarm or the end of the slice (idea from
-                  Frodo, Christian Bauer; exact here, see the notes at GIDLE_C)
+                  Frodo, Christian Bauer; exact here, see the notes at GIDLE_C); G-idle 4: the same for any
+                  loop that only waits for the C64 or an interrupt (glp_try()); G-idle 5: the same for loops
+                  that wait for a sync mark on a .d64 (the disk turns as before, rotation_sync_wait())
 
 A third argument makes a test build of G-idle (stats, shadow, shadowplant): see tools/phase2/gidle.
 
@@ -40,10 +43,11 @@ os.makedirs(out, exist_ok=True)
 # checks it against the passes run for real; "shadowplant" is shadow with a planted fault in the skip;
 # "lockstep" runs the .g64 read loop both ways at every call and compares (fast1541_lockstep.sh),
 # "lockplant" is lockstep with a planted fault in the whole bit cells (must be caught);
+# "synclock" does each sync wait of G-idle 5 both ways and compares, "syncplant" has a planted fault in it;
 # "digest" hashes the drive's state after every slice of its CPU, "digestold" the same with KVICE's own CPU loop
 # (the hashes must be equal), "digestplant" has a planted fault (they must differ): drvloop_test.sh; "oldloop" is KVICE's loop alone, for timing
 mode = args[2] if len(args) > 2 else ""
-if mode not in ("", "stats", "shadow", "shadowplant", "lockstep", "lockplant",
+if mode not in ("", "stats", "shadow", "shadowplant", "lockstep", "lockplant", "synclock", "syncplant",
                 "digest", "digestold", "digestplant", "oldloop"):
     raise SystemExit("fast1541.py: unknown test mode " + mode)
 
@@ -304,41 +308,527 @@ s = rep(s, """    tmp += ((long)dptr->wobble_factor * 1000000L) / 3200000L;
     tmp *= 30000UL;
     tmp /= dptr->rpm;
     rpmscale = (unsigned long)(tmp);
-""", """    {
-        static int c_rpm[NUM_DISK_UNITS] = { -1, -1, -1, -1 }, c_wob[NUM_DISK_UNITS];
-        static unsigned long c_scale[NUM_DISK_UNITS];
-        unsigned int u = dptr->diskunit->mynumber;
-        if (dptr->rpm != c_rpm[u] || dptr->wobble_factor != c_wob[u]) {
-            tmp += ((long)dptr->wobble_factor * 1000000L) / 3200000L;
-            tmp *= 30000UL;
-            tmp /= dptr->rpm;
-            c_scale[u] = (unsigned long)(tmp);
-            c_rpm[u] = dptr->rpm;
-            c_wob[u] = dptr->wobble_factor;
-        }
-        rpmscale = c_scale[u];
+""", """    rpmscale = simple_rpmscale(dptr);
+""")
+s = rep(s, "    uint64_t tmp = 1000000UL;\n    unsigned long rpmscale;\n", "    unsigned long rpmscale;\n")
+s = rep(s, """/*******************************************************************************
+ * very simple and fast emulation for perfect images like those coming from
+""", """static inline unsigned long simple_rpmscale(drive_t *dptr)
+{
+    static int c_rpm[NUM_DISK_UNITS] = { -1, -1, -1, -1 }, c_wob[NUM_DISK_UNITS];
+    static unsigned long c_scale[NUM_DISK_UNITS];
+    unsigned int u = dptr->diskunit->mynumber;
+
+    if (dptr->rpm != c_rpm[u] || dptr->wobble_factor != c_wob[u]) {
+        uint64_t tmp = 1000000UL;
+
+        tmp += ((long)dptr->wobble_factor * 1000000L) / 3200000L;
+        tmp *= 30000UL;
+        tmp /= dptr->rpm;
+        c_scale[u] = (unsigned long)(tmp);
+        c_rpm[u] = dptr->rpm;
+        c_wob[u] = dptr->wobble_factor;
     }
+    return c_scale[u];
+}
+
+/*******************************************************************************
+ * very simple and fast emulation for perfect images like those coming from
 """)
 
 # AMIGA_M68K wobble: the phase step from a table (cycle counts below 256), same truncation
 s = rep(s, """    rot->wobble_phase += (uint32_t)(((uint64_t)cpu_cycles
                                      * (uint32_t)dptr->wobble_frequency * 4294967UL) / 1000000UL);""",
-        """    {
-        static uint32_t step[256];
-        static int step_freq = -1;
-        if (cpu_cycles < 256) {
-            if (dptr->wobble_frequency != step_freq) {
-                for (i = 0; i < 256; i++) {
-                    step[i] = (uint32_t)(((uint64_t)i * (uint32_t)dptr->wobble_frequency * 4294967UL) / 1000000UL);
-                }
-                step_freq = dptr->wobble_frequency;
+        """    if (cpu_cycles < 256) {
+        if (dptr->wobble_frequency != wobble_step_freq) {
+            for (i = 0; i < 256; i++) {
+                wobble_step[i] = (uint32_t)(((uint64_t)i * (uint32_t)dptr->wobble_frequency * 4294967UL) / 1000000UL);
             }
-            rot->wobble_phase += step[cpu_cycles];
-        } else {
-            rot->wobble_phase += (uint32_t)(((uint64_t)cpu_cycles
-                                             * (uint32_t)dptr->wobble_frequency * 4294967UL) / 1000000UL);
+            wobble_step_freq = dptr->wobble_frequency;
         }
+        rot->wobble_phase += wobble_step[cpu_cycles];
+    } else {
+        rot->wobble_phase += (uint32_t)(((uint64_t)cpu_cycles
+                                         * (uint32_t)dptr->wobble_frequency * 4294967UL) / 1000000UL);
     }""")
+s = rep(s, "static int wobble_sine_ready = 0;\n", "static int wobble_sine_ready = 0;\n"
+        "static uint32_t wobble_step[256];          /* AmiC64: the phase step of 0-255 cycles, for one frequency */\n"
+        "static int wobble_step_freq = -1;\n")
+
+# simple path, reading, less than 256 cycles since the last call (nearly every call): the wobble step and the bits in one
+# go with 32-bit sums and the state in locals. Everything else takes VICE's way. synclock checks each call both ways.
+s = rep(s, """/*******************************************************************************
+ * Rotate the disk according to the current value of `drive_clk[]'.
+""", """static inline int rotation_quick(drive_t *dptr, rotation_t *rptr)
+{
+    const CLOCK clk = *(dptr->diskunit->clk_ptr);
+    const uint32_t delta = (uint32_t)clk - (uint32_t)rptr->rotation_last_clk;
+    const uint8_t *trk = dptr->GCR_track_start_ptr;
+    uint32_t accum, scale;
+
+    if (delta >= 256 || clk - rptr->rotation_last_clk != delta || dptr->complicated_image_loaded || dptr->read_write_mode == 0
+        || dptr->GCR_image_loaded == 0 || trk == NULL
+#ifdef AMIGA_M68K
+        || dptr->wobble_frequency != wobble_step_freq || dptr->wobble_frequency == 0 || dptr->wobble_amplitude == 0
+#endif
+        || dptr->rpm < 10000) {
+        return 0;
+    }
+#ifdef AMIGA_M68K
+    rptr->wobble_phase += wobble_step[delta];
+    dptr->wobble_factor = (int)(((int32_t)wobble_sine[rptr->wobble_phase >> (32 - WOBBLE_SINE_BITS)]
+                                 * ((int32_t)dptr->wobble_amplitude * 32 / 3) + 16384) >> 15);
+#else
+    rotation_do_wobble(dptr);
+#endif
+    scale = (uint32_t)simple_rpmscale(dptr);
+    rptr->rotation_last_clk = clk;
+    dptr->req_ref_cycles = 0;
+    accum = rptr->accum + (uint32_t)rot_speed_bps[rptr->frequency][rptr->speed_zone] * delta;
+    if (accum >= scale) {
+        unsigned int lr = rptr->last_read_data, bc = (unsigned int)rptr->bit_counter, lw = rptr->last_write_data;
+        int off = dptr->GCR_head_offset;
+        unsigned int byte = (unsigned int)trk[off >> 3] << (off & 7);
+
+        do {
+            accum -= scale;
+            byte <<= 1;
+            if (!(++off & 7)) {
+                if ((off >> 3) >= (int)dptr->GCR_current_track_size) {
+                    off = 0;
+                }
+                byte = trk[off >> 3];
+            }
+            lr = (lr << 1) | ((byte >> 7) & 1);
+            lw <<= 1;
+            if (~lr & 0x3ff) {
+                if (++bc == 8) {
+                    bc = 0;
+                    lw = lr & 0xff;
+                    dptr->GCR_read = (uint8_t)lw;
+                    if ((dptr->byte_ready_active & BRA_BYTE_READY) != 0) {
+                        dptr->byte_ready_edge = 1;
+                        dptr->byte_ready_level = 1;
+                    }
+                }
+            } else {
+                bc = 0;
+            }
+        } while (accum >= scale);
+        rptr->last_read_data = lr & 0x3ff;
+        rptr->last_write_data = (uint8_t)lw;
+        rptr->bit_counter = (int)bc;
+        dptr->GCR_head_offset = off;
+    }
+    rptr->accum = accum;
+    if (dptr->GCR_read == 0) {
+        dptr->GCR_read = 0x11;
+    }
+    return 1;
+}
+
+/*******************************************************************************
+ * Rotate the disk according to the current value of `drive_clk[]'.
+""")
+if mode in ("synclock", "syncplant"):
+    s = rep(s, "void rotation_rotate_disk(drive_t *dptr)\n{", "#define rotation_turn_ref rotation_rotate_disk_ref\nstatic void rotation_rotate_disk_ref(drive_t *dptr)\n{")
+    s = rep(s, """/* Return non-zero if the Sync mark is found.""", """#include <stdio.h>
+#include <string.h>
+static unsigned long ql_calls, ql_quick, ql_bad;
+static void ql_report(void)
+{
+    fprintf(stderr, "synclock: %lu turns, %lu quick, %lu quick mismatches\\n", ql_calls, ql_quick, ql_bad);
+}
+void rotation_rotate_disk(drive_t *dptr)
+{
+    rotation_t *rptr = &rotation[dptr->diskunit->mynumber], r0, r1;
+    drive_t d0, d1;
+
+    if ((dptr->byte_ready_active & BRA_MOTOR_ON) == 0) {
+        rotation_rotate_disk_ref(dptr);
+        return;
+    }
+    if (ql_calls++ == 0) {
+        atexit(ql_report);
+    }
+    memcpy(&r0, rptr, sizeof r0);
+    memcpy(&d0, dptr, sizeof d0);
+    if (rotation_quick(dptr, rptr)) {
+        ql_quick++;
+        memcpy(&r1, rptr, sizeof r1);
+        memcpy(&d1, dptr, sizeof d1);
+        memcpy(rptr, &r0, sizeof r0);
+        memcpy(dptr, &d0, sizeof d0);
+        rotation_rotate_disk_ref(dptr);
+        r1.accum += QUICK_PLANT;
+        if (memcmp(rptr, &r1, sizeof r1) != 0 || memcmp(dptr, &d1, sizeof d1) != 0) {
+            if (ql_bad++ < 10) {
+                fprintf(stderr, "synclock MISMATCH at turn %lu\\n", ql_calls);
+            }
+        }
+    } else {
+        rotation_rotate_disk_ref(dptr);
+    }
+}
+
+/* Return non-zero if the Sync mark is found.""".replace("QUICK_PLANT", "ql_calls % 100000 == 0" if mode == "syncplant" else "0"))
+else:
+    s = rep(s, """    rotation_do_wobble(dptr);
+
+    if (dptr->complicated_image_loaded) {""", """    if (rotation_quick(dptr, rptr)) {
+        return;
+    }
+    rotation_do_wobble(dptr);
+
+    if (dptr->complicated_image_loaded) {""")
+    s = rep(s, "void rotation_rotate_disk(drive_t *dptr)\n{", "#define rotation_turn_ref rotation_rotate_disk\nvoid rotation_rotate_disk(drive_t *dptr)\n{")
+
+# G-idle 5 (glp_try() in drivecpu.c): the drive waits for a sync mark, reading VIA2 port B every step cycles. This turns
+# the disk as those reads would: the same steps of rotation_rotate_disk() -> rotation_1541_simple(), one for each read
+# (and one a cycle later if the BIT clears V), with the state in locals and 32-bit sums. Not all in one go: the wobble's
+# phase step is truncated and its factor changes at each call, so the calls can't be added up.
+# synclock (test mode): each wait is done both ways from the same state, the real calls and this, and compared.
+s += """
+/* The disk under a loop that reads VIA2 port B at clock first, first + step, ... (max times, step < 256) until it sees a
+   sync mark; again: the read is a BIT that clears V, so the disk is turned and the byte-ready edge cleared a cycle later.
+   Returns the number of reads without a sync. The read that saw it (if fewer than max) has turned the disk already: the
+   CPU does that read again at the same clock, which turns it by nothing. ~0: not a disk this can do. */
+static unsigned int rotation_sync_wait_fast(drive_t *dptr, CLOCK first, unsigned int step, int again, unsigned int max)
+{
+    rotation_t *rptr = &rotation[dptr->diskunit->mynumber];
+    const uint32_t bps = rot_speed_bps[rptr->frequency][rptr->speed_zone];
+    const uint8_t *trk = dptr->GCR_image_loaded == 0 ? NULL : dptr->GCR_track_start_ptr;
+    const int bra = (dptr->byte_ready_active & BRA_BYTE_READY) != 0;
+    const int off_end = (int)dptr->GCR_current_track_size << 3;
+    uint32_t accum = rptr->accum, scale = 0, now = (uint32_t)first, last = (uint32_t)rptr->rotation_last_clk;
+    unsigned int lr = rptr->last_read_data, bc = (unsigned int)rptr->bit_counter, lw = rptr->last_write_data;
+    unsigned int gr = dptr->GCR_read, i = 0, byte;
+    int off = dptr->GCR_head_offset, second = 0;
+#ifdef AMIGA_M68K
+    const int wob = dptr->wobble_frequency != 0 && dptr->wobble_amplitude != 0;
+    uint32_t phase = rptr->wobble_phase, at = ~(uint32_t)0;
+#endif
+
+    byte = trk == NULL ? 0 : (unsigned int)trk[off >> 3] << (off & 7);
+#ifdef AMIGA_M68K
+    if (!wob) {
+        dptr->wobble_factor = 0;
+        scale = (uint32_t)simple_rpmscale(dptr);
+    }
+#endif
+    for (;;) {
+        const uint32_t delta = now - last;
+
+#ifdef AMIGA_M68K
+        if (wob) {
+            phase += wobble_step[delta];
+            if (phase >> (32 - WOBBLE_SINE_BITS) != at) {
+                at = phase >> (32 - WOBBLE_SINE_BITS);
+                dptr->wobble_factor = (int)(((int32_t)wobble_sine[at] * ((int32_t)dptr->wobble_amplitude * 32 / 3)
+                                             + 16384) >> 15);
+                scale = (uint32_t)simple_rpmscale(dptr);
+            }
+        }
+#else
+        *(dptr->diskunit->clk_ptr) = first + (now - (uint32_t)first);
+        rptr->rotation_last_clk = *(dptr->diskunit->clk_ptr) - delta;
+        rotation_do_wobble(dptr);
+        scale = (uint32_t)simple_rpmscale(dptr);
+#endif
+        last = now;
+        accum += bps * delta;
+        while (accum >= scale) {
+            accum -= scale;
+            byte <<= 1;
+            if (!(++off & 7)) {
+                if (off >= off_end) {
+                    off = 0;
+                }
+                byte = trk == NULL ? 0 : trk[off >> 3];
+            }
+            lr = (lr << 1) | ((byte >> 7) & 1);
+            lw <<= 1;
+            if (~lr & 0x3ff) {
+                if (++bc == 8) {
+                    bc = 0;
+                    lw = gr = lr & 0xff;
+                    if (bra) {
+                        dptr->byte_ready_edge = 1;
+                        dptr->byte_ready_level = 1;
+                    }
+                }
+            } else {
+                bc = 0;
+            }
+        }
+        if (gr == 0) {
+            gr = 0x11;
+        }
+        if (second) {
+            dptr->byte_ready_edge = 0;
+            second = 0;
+            now += step - 1;
+        } else {
+            if ((lr & 0x3ff) == 0x3ff) {
+                break;
+            }
+            dptr->byte_ready_level = 0;
+            if (again) {
+                second = 1;
+                now++;
+                continue;
+            }
+            now += step;
+        }
+        if (++i == max) {
+            break;
+        }
+    }
+    rptr->accum = accum;
+    rptr->last_read_data = lr & 0x3ff;
+    rptr->last_write_data = (uint8_t)lw;
+    rptr->bit_counter = (int)bc;
+    rptr->rotation_last_clk = first + (last - (uint32_t)first);
+#ifdef AMIGA_M68K
+    rptr->wobble_phase = phase;
+#endif
+    dptr->GCR_read = (uint8_t)gr;
+    dptr->GCR_head_offset = off;
+    dptr->req_ref_cycles = 0;
+    return i;
+}
+
+/* The disk turned n times, at clock first, first + step, ..., the byte-ready edge cleared after each: what a BIT that
+   clears V does to it, n times over with nothing else looking at the disk. The clock sums go call by call (the wobble,
+   as above), the bits that pass under the head all at the end. */
+static void rotation_turns_fast(drive_t *dptr, CLOCK first, unsigned int step, unsigned int n)
+{
+    rotation_t *rptr = &rotation[dptr->diskunit->mynumber];
+    const uint8_t *trk = dptr->GCR_image_loaded == 0 ? NULL : dptr->GCR_track_start_ptr;
+    const int off_end = (int)dptr->GCR_current_track_size << 3;
+    uint32_t accum = rptr->accum, scale, bits = 0, delta = (uint32_t)(first - rptr->rotation_last_clk);
+    const uint32_t bps = rot_speed_bps[rptr->frequency][rptr->speed_zone];
+    unsigned int lr = rptr->last_read_data, bc = (unsigned int)rptr->bit_counter, lw = rptr->last_write_data;
+    unsigned int gr = dptr->GCR_read, i, byte, ready = 0;
+    int off = dptr->GCR_head_offset;
+
+#ifdef AMIGA_M68K
+    if (dptr->wobble_frequency != 0 && dptr->wobble_amplitude != 0) {
+        const uint32_t inc = bps * step, winc = wobble_step[step];
+        uint32_t phase = rptr->wobble_phase + wobble_step[delta], at = ~(uint32_t)0;
+
+        accum += bps * delta;
+        for (i = n; ; ) {
+            if (phase >> (32 - WOBBLE_SINE_BITS) != at) {
+                at = phase >> (32 - WOBBLE_SINE_BITS);
+                dptr->wobble_factor = (int)(((int32_t)wobble_sine[at] * ((int32_t)dptr->wobble_amplitude * 32 / 3)
+                                             + 16384) >> 15);
+                scale = (uint32_t)simple_rpmscale(dptr);
+            }
+            while (accum >= scale) {
+                accum -= scale;
+                bits++;
+            }
+            if (--i == 0) {
+                break;
+            }
+            phase += winc;
+            accum += inc;
+        }
+        rptr->wobble_phase = phase;
+        rptr->rotation_last_clk = first + (CLOCK)(n - 1) * step;
+    } else
+#endif
+    for (i = 0; i < n; i++) {
+        *(dptr->diskunit->clk_ptr) = first + (CLOCK)i * step;
+        rotation_do_wobble(dptr);
+        rptr->rotation_last_clk = *(dptr->diskunit->clk_ptr);
+        scale = (uint32_t)simple_rpmscale(dptr);
+        accum += bps * delta;
+        while (accum >= scale) {
+            accum -= scale;
+            bits++;
+        }
+        delta = step;
+    }
+
+    byte = trk == NULL ? 0 : (unsigned int)trk[off >> 3] << (off & 7);
+    while (bits-- != 0) {
+        byte <<= 1;
+        if (!(++off & 7)) {
+            if (off >= off_end) {
+                off = 0;
+            }
+            byte = trk == NULL ? 0 : trk[off >> 3];
+        }
+        lr = (lr << 1) | ((byte >> 7) & 1);
+        lw <<= 1;
+        if (~lr & 0x3ff) {
+            if (++bc == 8) {
+                bc = 0;
+                lw = gr = lr & 0xff;
+                ready = 1;
+            }
+        } else {
+            bc = 0;
+        }
+    }
+    if (ready && (dptr->byte_ready_active & BRA_BYTE_READY) != 0) {
+        dptr->byte_ready_level = 1;
+    }
+    dptr->byte_ready_edge = 0;
+    rptr->accum = accum;
+    rptr->last_read_data = lr & 0x3ff;
+    rptr->last_write_data = (uint8_t)lw;
+    rptr->bit_counter = (int)bc;
+    dptr->GCR_read = (uint8_t)(gr ? gr : 0x11);
+    dptr->GCR_head_offset = off;
+    dptr->req_ref_cycles = 0;
+}
+
+static void rotation_turns_real(drive_t *dptr, CLOCK first, unsigned int step, unsigned int n)
+{
+    unsigned int i;
+
+    for (i = 0; i < n; i++) {
+        *(dptr->diskunit->clk_ptr) = first + (CLOCK)i * step;
+        rotation_turn_ref(dptr);
+        dptr->byte_ready_edge = 0;
+    }
+}
+
+static int rotation_fast_ok(drive_t *dptr, CLOCK first, unsigned int step)
+{
+    const rotation_t *rptr = &rotation[dptr->diskunit->mynumber];
+
+    return !dptr->complicated_image_loaded && !dptr->P64_image_loaded && dptr->read_write_mode != 0
+           && (dptr->byte_ready_active & BRA_MOTOR_ON) != 0 && step < 256 && first >= rptr->rotation_last_clk
+           && first - rptr->rotation_last_clk < 256 && dptr->rpm > 10000
+#ifdef AMIGA_M68K
+           && wobble_sine_ready && (dptr->wobble_frequency == wobble_step_freq || dptr->wobble_frequency == 0)
+#endif
+           && dptr->GCR_current_track_size != 0;
+}
+
+static int rotation_sync_wait_ok(drive_t *dptr, CLOCK first, unsigned int step)
+{
+    return rotation_fast_ok(dptr, first, step) && rotation[dptr->diskunit->mynumber].last_read_data != 0x3ff;
+}
+"""
+if mode in ("synclock", "syncplant"):
+    s += """
+#include <stdio.h>
+#include <string.h>
+static unsigned long sl_calls, sl_reads, sl_again, sl_bad, sl_tcalls, sl_turns;
+static void sl_report(void)
+{
+    fprintf(stderr, "synclock: %lu waits (%lu with the second turn), %lu reads, %lu timer waits, %lu turns, %lu mismatches\\n",
+            sl_calls, sl_again, sl_reads, sl_tcalls, sl_turns, sl_bad);
+}
+void rotation_turns(drive_t *dptr, CLOCK first, unsigned int step, unsigned int n)
+{
+    rotation_t *rptr = &rotation[dptr->diskunit->mynumber], r0, r1;
+    CLOCK clk = *(dptr->diskunit->clk_ptr);
+    drive_t d0, d1;
+
+    if (sl_calls + sl_tcalls++ == 0) {
+        atexit(sl_report);
+    }
+    sl_turns += n;
+    memcpy(&r0, rptr, sizeof r0);
+    memcpy(&d0, dptr, sizeof d0);
+    rotation_turns_real(dptr, first, step, n);
+    memcpy(&r1, rptr, sizeof r1);
+    memcpy(&d1, dptr, sizeof d1);
+    memcpy(rptr, &r0, sizeof r0);
+    memcpy(dptr, &d0, sizeof d0);
+    if (rotation_fast_ok(dptr, first, step)) {
+        rotation_turns_fast(dptr, first, step TURN_PLANT, n);
+        if (memcmp(rptr, &r1, sizeof r1) != 0 || memcmp(dptr, &d1, sizeof d1) != 0) {
+            if (sl_bad++ < 10) {
+                fprintf(stderr, "synclock MISMATCH at timer wait %lu: %u turns\\n", sl_tcalls, n);
+            }
+        }
+    }
+    memcpy(rptr, &r1, sizeof r1);
+    memcpy(dptr, &d1, sizeof d1);
+    *(dptr->diskunit->clk_ptr) = clk;
+}
+unsigned int rotation_sync_wait(drive_t *dptr, CLOCK first, unsigned int step, int again, unsigned int max)
+{
+    rotation_t *rptr = &rotation[dptr->diskunit->mynumber], r0, r1;
+    CLOCK *const clkp = dptr->diskunit->clk_ptr, clk = *clkp;
+    drive_t d0, d1;
+    unsigned int i, n;
+
+    if (!rotation_sync_wait_ok(dptr, first, step)) {
+        return ~0u;
+    }
+    if (sl_calls++ + sl_tcalls == 0) {
+        atexit(sl_report);
+    }
+    sl_again += again != 0;
+    memcpy(&r0, rptr, sizeof r0);
+    memcpy(&d0, dptr, sizeof d0);
+    for (i = 0; i < max; i++) {         /* as read_prb() and LOCAL_SET_OVERFLOW(0) do */
+        *clkp = first + (CLOCK)i * step;
+        dptr->req_ref_cycles = BUS_READ_DELAY;
+        rotation_turn_ref(dptr);
+        if (rptr->last_read_data == 0x3ff) {
+            break;
+        }
+        dptr->byte_ready_level = 0;
+        if (again) {
+            ++*clkp;
+            rotation_turn_ref(dptr);
+            dptr->byte_ready_edge = 0;
+        }
+    }
+    sl_reads += i;
+    memcpy(&r1, rptr, sizeof r1);
+    memcpy(&d1, dptr, sizeof d1);
+    memcpy(rptr, &r0, sizeof r0);
+    memcpy(dptr, &d0, sizeof d0);
+    n = rotation_sync_wait_fast(dptr, first, step SYNC_PLANT, again, max);
+    *clkp = clk;
+    if (n != i || memcmp(rptr, &r1, sizeof r1) != 0 || memcmp(dptr, &d1, sizeof d1) != 0) {
+        if (sl_bad++ < 10) {
+            fprintf(stderr, "synclock MISMATCH at wait %lu: %u/%u reads\\n", sl_calls, i, n);
+        }
+    }
+    memcpy(rptr, &r1, sizeof r1);       /* go on with the real calls' result */
+    memcpy(dptr, &d1, sizeof d1);
+    return i;
+}
+""".replace(" SYNC_PLANT", " + (sl_calls % 1000 == 0)" if mode == "syncplant" else "").replace(
+        " TURN_PLANT", " + (sl_tcalls % 1000 == 0)" if mode == "syncplant" else "")
+else:
+    s += """
+void rotation_turns(drive_t *dptr, CLOCK first, unsigned int step, unsigned int n)
+{
+    CLOCK clk = *(dptr->diskunit->clk_ptr);
+
+    if (rotation_fast_ok(dptr, first, step)) {
+        rotation_turns_fast(dptr, first, step, n);
+    } else {
+        rotation_turns_real(dptr, first, step, n);
+    }
+    *(dptr->diskunit->clk_ptr) = clk;
+}
+
+unsigned int rotation_sync_wait(drive_t *dptr, CLOCK first, unsigned int step, int again, unsigned int max)
+{
+    CLOCK clk = *(dptr->diskunit->clk_ptr);
+    unsigned int n;
+
+    if (!rotation_sync_wait_ok(dptr, first, step)) {
+        return ~0u;
+    }
+    n = rotation_sync_wait_fast(dptr, first, step, again, max);
+    *(dptr->diskunit->clk_ptr) = clk;
+    return n;
+}
+"""
 s += """
 /* AmiC64 test aids: the rotation state, for the G-idle shadow build's full drive state compare and the
    AMIC64_ROTX2 build (amic64_rotx2.c); unused otherwise */
@@ -385,14 +875,19 @@ c = rep(c, """            (o).op.op16 = (*(bank_base + reg_pc + 1) | (*(bank_bas
         } else {""")
 # G-idle hooks: a JMP abs reports where it came from; an alarm dispatched, an interrupt taken or a reset
 # counts as an event (the idle passes measured for G-idle must have none)
-# G-idle 3 hook: after a BNE only (the ATN-service wait's back branch), so the drive's other branches,
-# above all the BVC byte waits of fast loaders, pay nothing
-c = rep(c, """            case 0xd0:          /* BNE $nnnn */
-                BRANCH(!LOCAL_ZERO(), p1);
-                break;""", """            case 0xd0:          /* BNE $nnnn */
-                BRANCH(!LOCAL_ZERO(), p1);
-                DRIVE_BRANCH_HOOK();
-                break;""")
+# G-idle 4 hook: after a branch or a JMP backwards that was taken (a loop that only waits, glp_try()). Not after
+# BVC/BVS: the byte waits of fast loaders pay nothing
+for name, cond in (("BPL", "!LOCAL_SIGN()"), ("BMI", "LOCAL_SIGN()"), ("BCC", "!LOCAL_CARRY()"),
+                   ("BCS", "LOCAL_CARRY()"), ("BNE", "!LOCAL_ZERO()"), ("BEQ", "LOCAL_ZERO()")):
+    c = rep(c, """          /* %s $nnnn */
+                BRANCH(%s, p1);
+                break;""" % (name, cond), """          /* %s $nnnn */
+                {
+                    unsigned int branch_from = reg_pc;
+                    BRANCH(%s, p1);
+                    DRIVE_LOOP_HOOK(branch_from);
+                }
+                break;""" % (name, cond))
 c = rep(c, """            case 0x4c:          /* JMP $nnnn */
                 JMP(p2);
                 break;""", """            case 0x4c:          /* JMP $nnnn */
@@ -400,6 +895,7 @@ c = rep(c, """            case 0x4c:          /* JMP $nnnn */
                     unsigned int jmp_from = reg_pc;
                     JMP(p2);
                     DRIVE_JMP_HOOK(jmp_from);
+                    DRIVE_LOOP_HOOK(jmp_from);
                 }
                 break;""")
 c = rep(c, """        alarm_context_dispatch(ALARM_CONTEXT, CLK);                \\
@@ -413,7 +909,7 @@ c = rep(c, """                cpu_reset();                                      
         """                DRIVE_EVENT();                                                                 \\
                 cpu_reset();                                                                   \\""")
 core = (HEAD % "6510core.c" + "#ifndef DRIVE_FETCH_LAST\n#define DRIVE_FETCH_LAST(b)\n#endif\n"
-   "#ifndef DRIVE_JMP_HOOK\n#define DRIVE_JMP_HOOK(from)\n#endif\n#ifndef DRIVE_BRANCH_HOOK\n#define DRIVE_BRANCH_HOOK()\n#endif\n#ifndef DRIVE_EVENT\n#define DRIVE_EVENT()\n#endif\n" + c)
+   "#ifndef DRIVE_JMP_HOOK\n#define DRIVE_JMP_HOOK(from)\n#endif\n#ifndef DRIVE_LOOP_HOOK\n#define DRIVE_LOOP_HOOK(from)\n#endif\n#ifndef DRIVE_EVENT\n#define DRIVE_EVENT()\n#endif\n" + c)
 
 # ---- drivecpu.c: direct RAM for the 1541 family, the drive's own core copy ----
 d = rd("drive/drivecpu.c")
@@ -526,8 +1022,6 @@ static int gidle_have[NUM_DISK_UNITS];      /* the record is usable */
 static unsigned long gidle_events[NUM_DISK_UNITS];
 static uint8_t gidle_romok[NUM_DISK_UNITS];    /* 0 not checked yet, 1 the stock loop, 2 something else */
 static unsigned int gidle_romtype[NUM_DISK_UNITS];
-static int gatn_have[NUM_DISK_UNITS];        /* G-idle 3 (the ATN-service wait): the record is usable */
-static uint8_t gatn_romok[NUM_DISK_UNITS];
 
 #ifdef GIDLE_STATS
 #include <stdlib.h>
@@ -630,8 +1124,6 @@ static void gidle_forget(diskunit_context_t *drv)
 {
     gidle_have[drv->mynumber] = 0;
     gidle_romok[drv->mynumber] = 0;
-    gatn_have[drv->mynumber] = 0;
-    gatn_romok[drv->mynumber] = 0;
 #ifdef GIDLE_SHADOW
     if (gidle_armed[drv->mynumber]) {   /* a predicted pass that never came */
         gidle_armed[drv->mynumber] = 0;
@@ -920,213 +1412,407 @@ static void __attribute__((noinline)) gidle_arrival(diskunit_context_t *drv, dri
     }
 }
 
-/* ---- G-idle 3: the 1541's ATN-service wait, $E87B-$E882 ----
-   E87B LDA $1800 / BPL $E8D7 / AND #$04 / BNE $E87B, after the SEI at $E85B: the drive waits for the C64 to
-   let go of CLK while ATN is held. Games that leave ATN asserted after their loader (Bounder) keep the drive
-   here all game, 11 cycles a pass, a VIA1 read each. A pass reads only VIA1 port B, whose value comes from
-   VIA1's own registers and the IEC bus as the drive sees it (iecbus->drv_port, changed only by a C64 $DD00
-   write, which first brings the drive up to the C64's clock, or by the drive's own writes, which this loop
-   makes none of). The read also clears VIA1's CB1/CB2 flags (the same after the first pass) and moves the
-   VIA1 read clock along; it would update the VIA's IRQ line only with CB1/CB2 interrupts enabled (checked).
-   Same proof as G-idle 1/2: two arrivals from the BNE at $E882, exactly 11 cycles apart, the same state in
-   all a pass reads (CPU, VIA1, drive_t, the bus byte, the interrupt lines) and no alarm or interrupt in
-   between: every further pass is the same one, up to the next alarm or the end of the slice. An IRQ
-   pending is allowed only while the I flag is set (the CPU does not look at it then). */
-static const uint8_t gatn_rom[9] = { 0xad, 0x00, 0x18, 0x10, 0x57, 0x29, 0x04, 0xd0, 0xf7 };
-#define GATN_BULK (GIDLE_R4(GIDLE_D0) + GIDLE_R4(GIDLE_DN) + GIDLE_R4(GIDLE_V0) + GIDLE_R4(GIDLE_VN))
-typedef struct gatn_rec_s {
-    CLOCK clk;
-    CLOCK next_alarm;
-    unsigned long events;
-    CLOCK v1_read_clk, led_change_clk;
-    /* compared */
-    uint8_t *bank_base;
-    unsigned int pc, opinfo, opaddr, bank_start, bank_limit;
-    int rmw;
-    uint8_t a, x, y, sp, p, n, z, last_data, port, gpi, pad[2];
-    uint32_t bulk[GATN_BULK / 4];
-} gatn_rec_t;
-static gatn_rec_t gatn_rec[NUM_DISK_UNITS];
+/* ---- G-idle 4: any 1541 loop that only waits ----
+   Fast loaders keep the drive in a few instructions that look at VIA1 port B (the bus) until the C64 has the next
+   order: Lykia, Hessian, Maniac Mansion... all game long, one slice a frame. The same for the DOS's own ATN-service
+   wait at $E87B (Bounder) and for loops that wait for an interrupt to change a byte in RAM.
+   DRIVE_LOOP_HOOK (6510core_drive.c) comes here from a branch or a JMP backwards that was taken twice in a row with
+   the same registers. Nothing is taken on trust from that: glp_try() works one pass out from the loop's own bytes. It
+   goes on only if every instruction of the pass is on the list below, and if the pass comes back to the same place
+   by the same branch with the same registers and flags. The list has no writes, nothing of the stack, no change of the
+   I flag, and only these reads:
+     RAM $0000-$07FF, and the loop's own bytes in RAM or ROM: nothing changes them in between
+     VIA1 port B: VIA1's own registers and the bus as the drive sees it (iecbus.drv_port), which only a C64 $DD00
+       write changes, after it has brought the drive up to the C64's clock (the end of a slice), or a drive write
+   BIT with bit 6 clear also calls the disk model: allowed with the motor off, when it does nothing.
+     VIA2 port B, once a pass (G-idle 5): the write protect sense (no disk change is under way), output bits and the
+       sync bit. With the motor on the disk turns at each read, so this can't be a pass that repeats: the skip then has
+       rotation.c turn the disk read by read, as the passes would (rotation_sync_wait()), and stops before the pass
+       whose read sees the sync mark. That pass runs for real; its read finds the disk turned to its own clock already
+       and turns it by nothing. Only .d64 images (VICE's simple disk model), and only waits for a sync to come.
+   So with no alarm or interrupt in between every further pass is the same one, P cycles long. What a pass leaves behind
+   besides the registers is checked to be there already: the last opcode and byte fetched (the same closing branch),
+   and VIA1's last read (its clock, its value, the CB1/CB2 flags it clears). The skip then moves the drive's clock, and
+   VIA1's read clock if a pass reads it, by whole passes: up to the next alarm or the end of the slice, never past it.
+   An IRQ may be pending only while the I flag is set (the CPU does not look at it then).
+   Returns 1 if the loop can't be worked out at all: the hook then leaves it alone for the rest of the slice. */
 #ifdef GIDLE_STATS
-static unsigned long gatn_narr[NUM_DISK_UNITS], gatn_nskips[NUM_DISK_UNITS], gatn_ncmp[NUM_DISK_UNITS];
-static unsigned long long gatn_nskipped[NUM_DISK_UNITS];
-static unsigned long gatn_why[NUM_DISK_UNITS][6];   /* disk change, interrupt, CB IRQ enabled, ROM, period, other */
-static void gatn_report(void)
+static unsigned long glp_ncalls[NUM_DISK_UNITS], glp_nskips[NUM_DISK_UNITS], glp_nmoved[NUM_DISK_UNITS];
+static unsigned long long glp_nskipped[NUM_DISK_UNITS];
+static struct glp_where_s { unsigned int pc, at, op; unsigned long n; unsigned long long cyc; } glp_where[64];
+static void glp_note(unsigned int pc, unsigned int at, unsigned int op, unsigned long cyc)
 {
-    unsigned int u;
-    for (u = 0; u < NUM_DISK_UNITS; u++) {
-        if (gatn_narr[u]) {
-            fprintf(stderr, "gatn: unit %u: %lu ATN-wait passes seen, %lu skips, %llu cycles skipped (not looked at: disk change %lu, int %lu, CB irq %lu, ROM %lu, period %lu, other %lu), %lu compares\n",
-                    u + 8, gatn_narr[u], gatn_nskips[u], gatn_nskipped[u], gatn_why[u][0], gatn_why[u][1],
-                    gatn_why[u][2], gatn_why[u][3], gatn_why[u][4], gatn_why[u][5], gatn_ncmp[u]);
+    unsigned int i;
+    for (i = 0; i < 64; i++) {
+        struct glp_where_s *w = &glp_where[i];
+        if (w->n == 0 || (w->pc == pc && w->at == at && w->op == op)) {
+            w->pc = pc;
+            w->at = at;
+            w->op = op;
+            w->n++;
+            w->cyc += cyc;
+            return;
         }
     }
 }
-#define GATN_WHY(u, i) (gatn_why[u][i]++)
+static void glp_report(void)
+{
+    unsigned int u, i;
+    for (u = 0; u < NUM_DISK_UNITS; u++) {
+        if (glp_ncalls[u]) {
+            fprintf(stderr, "gloop: unit %u: %lu looks, %lu skips, %llu cycles skipped, %lu passes that changed something\n",
+                    u + 8, glp_ncalls[u], glp_nskips[u], glp_nskipped[u], glp_nmoved[u]);
+        }
+    }
+    for (i = 0; i < 64 && glp_where[i].n; i++) {
+        if (glp_where[i].op == 0x100) {
+            fprintf(stderr, "gloop: skipped $%04x, %u cycles a pass: %lu times, %llu cycles\n", glp_where[i].pc,
+                    glp_where[i].at, glp_where[i].n, glp_where[i].cyc);
+        } else {
+            fprintf(stderr, "gloop: refused $%04x at $%04x, opcode %02x: %lu times\n", glp_where[i].pc,
+                    glp_where[i].at, glp_where[i].op, glp_where[i].n);
+        }
+    }
+}
+#define GLP_BAD(op) do { glp_note(g->pc, pc, (op), 0); return 1; } while (0)
 #else
-#define GATN_WHY(u, i)
+#define GLP_BAD(op) return 1
 #endif
 
-static void __attribute__((noinline)) gatn_arrival(diskunit_context_t *drv, drivecpu_context_t *cpu)
+unsigned int rotation_sync_wait(drive_t *dptr, CLOCK first, unsigned int step, int again, unsigned int max);
+void rotation_turns(drive_t *dptr, CLOCK first, unsigned int step, unsigned int n);
+
+/* G-idle 5: BIT $1805 or $1C05 / BMI back to it, 7 cycles a pass: the wait for bit 7 of a VIA's timer 1 to go (Lykia's
+   loader, while the disk turns). The timer goes down by 1 a cycle, so each pass's read is known: as long as bits 7 and 6
+   stay as they are every pass does the same but for Z and the VIA's last read. With bit 6 clear the BIT clears V, and
+   that turns the disk (LOCAL_SET_OVERFLOW(0)): rotation_turns() does it at the same clocks. The last pass before the
+   change, the next alarm or the slice's end is left to the CPU, which sets the flags and the VIA's last read by itself;
+   they are kept right in the drive context all the same, for the shadow build's check. */
+static int glp_timer(diskunit_context_t *drv, drivecpu_context_t *cpu, via_context_t *v)
 {
-    unsigned int u = drv->mynumber;
     drive_t *d = drv->drives[0];
-    gatn_rec_t *r = &gatn_rec[u];
+    mos6510_regs_t *g = &cpu->cpu_regs;
+    const CLOCK clk = *(drv->clk_ptr), na = alarm_context_next_pending_clk(cpu->alarm_context);
+    const CLOCK limit = na < cpu->stop_clk ? na : cpu->stop_clk;
+    unsigned int t1, n, k;
+
+    if (limit <= clk || limit - clk > 0x7fffffff || cpu->last_opcode_addr != g->pc + 3 || !(g->n & 0x80)
+        || v->read_offset != 0 || v->read_clk + 4 != clk) {
+        return 0;
+    }
+    /* the counter at the next read (clk + 3), as viacore_t1() has it */
+    if (clk + 3 < v->t1reload) {
+        t1 = (unsigned int)(v->t1reload - (clk + 3) - 2) & 0xffff;
+    } else {
+        t1 = (v->tal - (unsigned int)((clk + 3 - v->t1reload) % (v->tal + 2))) & 0xffff;
+    }
+    if (!(t1 & 0x8000) || t1 == 0xffff || (v->last_read & 0xc0) != ((t1 >> 8) & 0xc0)) {
+        return 0;
+    }
+    if (((t1 & 0x4000) != 0) != ((g->p & P_OVERFLOW) != 0)) {
+        return 0;
+    }
+    n = (t1 & 0x3fff) / 7 + 1;                  /* reads with the same bits 7 and 6 */
+    k = (unsigned int)(limit - clk) / 7;        /* whole passes */
+    if (k < n) {
+        n = k;
+    }
+    if (n < 2) {
+        return 0;
+    }
+    n--;
+#ifdef GIDLE_SHADOW
+    gidle_full_take(&gidle_keep[drv->mynumber], drv, cpu);
+#endif
+    if (!(t1 & 0x4000)) {
+        if (d->byte_ready_active & BRA_MOTOR_ON) {
+            rotation_turns(d, clk + 4, 7, n);
+        } else if (d->byte_ready_edge != 0 || d->req_ref_cycles != 0) {
+            return 0;
+        }
+    }
+    *(drv->clk_ptr) = clk + n * 7;
+#ifndef GIDLE_PLANT
+    v->read_clk += n * 7;
+#endif
+    v->last_read = (uint8_t)((t1 - (n - 1) * 7) >> 8);
+    g->z = (v->last_read & g->a) != 0;
+#ifdef GIDLE_STATS
+    glp_nskips[drv->mynumber]++;
+    glp_nskipped[drv->mynumber] += n * 7;
+    glp_note(g->pc, 7, 0x100, n * 7);
+#endif
+#ifdef GIDLE_SHADOW
+    gidle_full_take(&gidle_pred[drv->mynumber], drv, cpu);
+    gidle_full_put(&gidle_keep[drv->mynumber], drv, cpu);
+    gidle_armed[drv->mynumber] = 1;
+    gidle_target[drv->mynumber] = clk + n * 7;
+#endif
+    return 0;
+}
+
+static int __attribute__((noinline)) glp_try(diskunit_context_t *drv, drivecpu_context_t *cpu)
+{
+    drive_t *d = drv->drives[0];
     const mos6510_regs_t *g = &cpu->cpu_regs;
     via_context_t *v1 = drv->via1d1541;
-    const uint8_t *v1b = (const uint8_t *)v1;
-    CLOCK clk = *(drv->clk_ptr), p, limit, k, kp, na, v1r, led;
-    unsigned long ev;
-    unsigned int gpi, i;
-    uint32_t df, *w;
-    uint8_t port;
-    int ok, mled;
+    const uint8_t *ram = drv->drive_ram, *m;
+    const unsigned int gpi = cpu->int_status->global_pending_int;
+    CLOCK clk = *(drv->clk_ptr), limit, na;
+    via_context_t *v2 = drv->via2;
+    unsigned int pc = g->pc, from, op, v, t, i, cyc = 0, read_at = 0, port = 0, kp, port2 = 0, read2_at = 0;
+    const int motor = (d->byte_ready_active & BRA_MOTOR_ON) != 0;
+    int again = 0, disk;
+    unsigned int a = g->a, x = g->x, y = g->y, c = g->p & P_CARRY, n = g->n & 0x80, z = g->z == 0;
 
 #ifdef GIDLE_STATS
     if (!gidle_registered) {
         gidle_registered = 1;
         atexit(gidle_report);
     }
-    if (gatn_narr[u]++ == 0) {
-        atexit(gatn_report);
+    if (glp_ncalls[0] + glp_ncalls[1] + glp_ncalls[2] + glp_ncalls[3] == 0) {
+        atexit(glp_report);
     }
+    glp_ncalls[drv->mynumber]++;
 #endif
 #ifdef GIDLE_SHADOW
-    if (gidle_armed[u] && clk >= gidle_target[u]) {
-        gidle_armed[u] = 0;
-        gidle_full_take(&gidle_live[u], drv, cpu);
-        if (clk == gidle_target[u] && gidle_full_same(&gidle_live[u], &gidle_pred[u])) {
-            gidle_ok[u]++;
-        } else if (++gidle_bad[u] <= 10) {
-            fprintf(stderr, "gatn shadow: unit %u MISMATCH at clk %llu (target %llu)\n", u + 8,
-                    (unsigned long long)clk, (unsigned long long)gidle_target[u]);
+    {
+        unsigned int u = drv->mynumber;
+        if (gidle_armed[u] && clk >= gidle_target[u]) {
+            gidle_armed[u] = 0;
+            gidle_full_take(&gidle_live[u], drv, cpu);
+            if (clk == gidle_target[u] && gidle_full_same(&gidle_live[u], &gidle_pred[u])) {
+                gidle_ok[u]++;
+            } else if (++gidle_bad[u] <= 10) {
+                fprintf(stderr, "gloop shadow: unit %u MISMATCH at clk %llu (target %llu)\n", u + 8,
+                        (unsigned long long)clk, (unsigned long long)gidle_target[u]);
+            }
+        }
+        if (gidle_armed[u]) {
+            return 0;
         }
     }
 #endif
-    gpi = cpu->int_status->global_pending_int;
-    /* the motor may run (Bounder's loader leaves it on): nothing in a pass calls the disk model (VIA1 port
-       B on a 1541 never does, and no instruction of the loop reads the V flag), and the model catches up
-       lazily from its own clock at the next VIA2 read or V-flag use, over the same span skipped or not */
     if (!(drv->type == DRIVE_TYPE_1541 || drv->type == DRIVE_TYPE_1541II || drv->type == DRIVE_TYPE_1540)
         || d->attach_clk != 0 || d->detach_clk != 0 || d->attach_detach_clk != 0
         || (gpi != IK_NONE && (!(g->p & P_INTERRUPT) || (gpi & ~(IK_IRQ | IK_IRQPEND)) != 0))
-        || (v1->ier & (VIA_IM_CB1 | VIA_IM_CB2)) != 0
         || cpu->is_jammed
         || drv->cpud->read_func_ptr != drv->cpud->read_tab[0]
         || drv->cpud->store_func_ptr != drv->cpud->store_tab[0]) {
+        return 0;
+    }
+
+    for (i = 0; ; i++) {
+        if (i == 24) {
+            GLP_BAD(0x101);
+        }
+        if (pc <= 0x7fd) {
+            m = ram + pc;
+        } else if (pc >= 0xc000 && pc <= 0xfffd) {
+            m = drv->trap_rom + (pc & 0x7fff);
+        } else {
+            GLP_BAD(0x102);
+        }
+        from = pc;
+        op = m[0];
+        disk = 0;
+        if (op == 0x2c && i == 0 && m[1] == 0x05 && (m[2] == 0x18 || m[2] == 0x1c) && (pc & 0xff) <= 0xfa
+            && m[3] == 0x30 && m[4] == 0xfb) {
+            return glp_timer(drv, cpu, m[2] == 0x18 ? v1 : v2);
+        }
+        switch (op) {
+            /* branches: 2 cycles, 3 taken, 4 taken to another page */
+            case 0x10: t = !n; goto branch;     /* BPL */
+            case 0x30: t = n; goto branch;      /* BMI */
+            case 0x90: t = !c; goto branch;     /* BCC */
+            case 0xb0: t = c; goto branch;      /* BCS */
+            case 0xd0: t = !z; goto branch;     /* BNE */
+            case 0xf0: t = z;                   /* BEQ */
+branch:
+                pc += 2;
+                cyc += 2;
+                if (t) {
+                    t = (pc + (signed char)m[1]) & 0xffff;
+                    cyc += ((pc ^ t) & 0xff00) ? 2 : 1;
+                    pc = t;
+                    if (pc == g->pc) {
+                        goto closed;
+                    }
+                }
+                continue;
+            case 0x4c:                          /* JMP */
+                pc = m[1] | m[2] << 8;
+                cyc += 3;
+                if (pc == g->pc) {
+                    goto closed;
+                }
+                continue;
+
+            /* the ones that read a byte */
+            case 0xa9: case 0xa2: case 0xa0: case 0x29: case 0x09: case 0x49: case 0xc9: case 0xe0: case 0xc0:
+                v = m[1];
+                pc += 2;
+                cyc += 2;
+                break;
+            case 0xa5: case 0xa6: case 0xa4: case 0x25: case 0x05: case 0x45: case 0xc5: case 0xe4: case 0xc4: case 0x24:
+                v = ram[m[1]];
+                pc += 2;
+                cyc += 3;
+                break;
+            case 0xb5: case 0xb4: case 0x35: case 0x15: case 0x55: case 0xd5:       /* $nn,X */
+                v = ram[(m[1] + x) & 0xff];
+                pc += 2;
+                cyc += 4;
+                break;
+            case 0xad: case 0xae: case 0xac: case 0x2d: case 0x0d: case 0x4d: case 0xcd: case 0xec: case 0xcc: case 0x2c:
+                t = m[1] | m[2] << 8;
+                if (t < 0x800) {
+                    v = ram[t];
+                } else if ((t & 0xfc0f) == 0x1800 && !(v1->ier & (VIA_IM_CB1 | VIA_IM_CB2))
+                           && !(v1->via[VIA_ACR] & (0x80 | 0x02))) {    /* no timer on PB7, no latch */
+                    v = ((v1->read_prb)(v1) & ~v1->via[VIA_DDRB] & 0xff) | (v1->via[VIA_PRB] & v1->via[VIA_DDRB]);
+                    port = 0x100 | v;
+                    read_at = cyc + 3;
+                } else if ((t & 0xfc0f) == 0x1c00 && port2 == 0 && !(v2->ier & (VIA_IM_CB1 | VIA_IM_CB2))
+                           && !(v2->via[VIA_ACR] & (0x80 | 0x02)) && !(v2->via[VIA_DDRB] & 0x80)
+                           && (v2->last_read & 0x80) && (!motor || (!d->complicated_image_loaded
+                               && !d->P64_image_loaded && d->read_write_mode != 0))) {
+                    v = v2->last_read;      /* the pass before read it: checked below */
+                    port2 = 0x100 | v;
+                    read2_at = cyc + 3;
+                    disk = 1;
+                } else {
+                    GLP_BAD(op);
+                }
+                pc += 3;
+                cyc += 4;
+                break;
+
+            /* one byte, 2 cycles */
+            case 0x0a: c = a >> 7; a = (a << 1) & 0xff; v = a; goto one;                        /* ASL A */
+            case 0x4a: c = a & 1; a >>= 1; v = a; goto one;                                     /* LSR A */
+            case 0x2a: t = c; c = a >> 7; a = ((a << 1) & 0xff) | t; v = a; goto one;           /* ROL A */
+            case 0x6a: t = c; c = a & 1; a = (a >> 1) | t << 7; v = a; goto one;                /* ROR A */
+            case 0xaa: x = v = a; goto one;                                                     /* TAX */
+            case 0xa8: y = v = a; goto one;                                                     /* TAY */
+            case 0x8a: a = v = x; goto one;                                                     /* TXA */
+            case 0x98: a = v = y; goto one;                                                     /* TYA */
+            case 0xe8: x = v = (x + 1) & 0xff; goto one;                                        /* INX */
+            case 0xca: x = v = (x - 1) & 0xff; goto one;                                        /* DEX */
+            case 0xc8: y = v = (y + 1) & 0xff; goto one;                                        /* INY */
+            case 0x88: y = v = (y - 1) & 0xff;                                                  /* DEY */
+one:
+                n = v & 0x80;
+                z = v == 0;
+                pc++;
+                cyc += 2;
+                continue;
+            case 0x18: c = 0; pc++; cyc += 2; continue;     /* CLC */
+            case 0x38: c = 1; pc++; cyc += 2; continue;     /* SEC */
+            case 0xea: pc++; cyc += 2; continue;            /* NOP */
+            default:
+                GLP_BAD(op);
+        }
+        /* v is the byte read */
+        switch (op) {
+            case 0xa9: case 0xa5: case 0xb5: case 0xad: a = v; break;
+            case 0xa2: case 0xa6: case 0xae: x = v; break;
+            case 0xa0: case 0xa4: case 0xb4: case 0xac: y = v; break;
+            case 0x29: case 0x25: case 0x35: case 0x2d: a = v = a & v; break;
+            case 0x09: case 0x05: case 0x15: case 0x0d: a = v = a | v; break;
+            case 0x49: case 0x45: case 0x55: case 0x4d: a = v = a ^ v; break;
+            case 0xc9: case 0xc5: case 0xd5: case 0xcd: c = a >= v; v = (a - v) & 0xff; break;
+            case 0xe0: case 0xe4: case 0xec: c = x >= v; v = (x - v) & 0xff; break;
+            case 0xc0: case 0xc4: case 0xcc: c = y >= v; v = (y - v) & 0xff; break;
+            default:    /* BIT */
+                if (v & 0x40) {
+                    if (!(g->p & P_OVERFLOW)) {
+                        return 0;   /* V is set from the next pass on */
+                    }
+                } else if (motor && disk) {
+                    if ((g->p & P_OVERFLOW) || d->byte_ready_edge != 0 || d->req_ref_cycles != 0) {
+                        return 0;
+                    }
+                    again = 1;
+                } else if (motor) {
+                    GLP_BAD(op);
+                } else if ((g->p & P_OVERFLOW) || d->byte_ready_edge != 0 || d->req_ref_cycles != 0) {
+                    return 0;
+                }
+                n = v & 0x80;
+                z = (v & a) == 0;
+                continue;
+        }
+        n = v & 0x80;
+        z = v == 0;
+    }
+closed:
+    if (a != g->a || x != g->x || y != g->y || c != (unsigned int)(g->p & P_CARRY) || n != (unsigned int)(g->n & 0x80)
+        || z != (g->z == 0) || from != cpu->last_opcode_addr
+        || (port != 0 && ((v1->ifr & (VIA_IM_CB1 | VIA_IM_CB2)) != 0 || v1->last_read != (uint8_t)port
+                          || v1->read_offset != 0 || v1->read_clk + (cyc - read_at) != clk))
+        || (port2 != 0 && ((v2->ifr & (VIA_IM_CB1 | VIA_IM_CB2)) != 0 || v2->last_read != (uint8_t)port2
+                           || v2->read_offset != 0 || v2->read_clk + (cyc - read2_at) != clk))) {
 #ifdef GIDLE_STATS
-        GATN_WHY(u, (d->attach_clk | d->detach_clk | d->attach_detach_clk) ? 0 : gpi != IK_NONE ? 1
-                    : (v1->ier & (VIA_IM_CB1 | VIA_IM_CB2)) ? 2 : 5);
+        glp_nmoved[drv->mynumber]++;
 #endif
-        gatn_have[u] = 0;
-        return;
+        return 0;
     }
-    if (gatn_romok[u] == 0) {   /* once per reset or snapshot load */
-        gatn_romok[u] = memcmp(&drv->trap_rom[0xe87b & 0x7fff], gatn_rom, sizeof(gatn_rom)) == 0 ? 1 : 2;
-    }
-    if (gatn_romok[u] != 1) {
-        GATN_WHY(u, 3);
-        gatn_have[u] = 0;
-        return;
-    }
-#ifdef GIDLE_STATS
-    gatn_ncmp[u]++;
-#endif
+
+    /* whole passes, up to the next alarm or the end of the slice */
     na = alarm_context_next_pending_clk(cpu->alarm_context);
-    ev = gidle_events[u];
-    v1r = v1->read_clk;
-    led = d->led_last_change_clk;
-    port = iecbus.drv_port;   /* what read_prb ORs in: on the C64 the drive's bus pointer is &iecbus */
-
-    df = (uint32_t)(r->bank_base != cpu->d_bank_base);
-    r->bank_base = cpu->d_bank_base;
-#define GATN_CS1(f, val) do { df |= (uint32_t)(r->f ^ (val)); r->f = (val); } while (0)
-    GATN_CS1(pc, g->pc);
-    GATN_CS1(opinfo, cpu->last_opcode_info);
-    GATN_CS1(opaddr, cpu->last_opcode_addr);
-    GATN_CS1(bank_start, cpu->d_bank_start);
-    GATN_CS1(bank_limit, cpu->d_bank_limit);
-    GATN_CS1(rmw, cpu->rmw_flag);
-    GATN_CS1(a, g->a);
-    GATN_CS1(x, g->x);
-    GATN_CS1(y, g->y);
-    GATN_CS1(sp, g->sp);
-    GATN_CS1(p, g->p);
-    GATN_CS1(n, g->n);
-    GATN_CS1(z, g->z);
-    GATN_CS1(last_data, cpu->cpu_last_data);
-    GATN_CS1(port, port);
-    GATN_CS1(gpi, (uint8_t)gpi);
-#undef GATN_CS1
-    w = r->bulk;
-    df |= gidle_cs(w, (const uint8_t *)d, GIDLE_D0);
-    w += GIDLE_R4(GIDLE_D0) / 4;
-    df |= gidle_cs(w, (const uint8_t *)d + GIDLE_D1, GIDLE_DN);
-    w += GIDLE_R4(GIDLE_DN) / 4;
-    df |= gidle_cs(w, v1b, GIDLE_V0);
-    w += GIDLE_R4(GIDLE_V0) / 4;
-    df |= gidle_cs(w, v1b + GIDLE_V1, GIDLE_VN);
-
-    p = clk - r->clk;
-    mled = led != r->led_change_clk;
-    ok = gatn_have[u] && df == 0 && p == 11 && ev == r->events && na == r->next_alarm && na > clk
-         && v1r - r->v1_read_clk == p && (!mled || led - r->led_change_clk == p);
-    if (gatn_have[u] && df == 0 && p != 11 && clk > r->clk) {
-        GATN_WHY(u, 4);
-    }
-    r->clk = clk;
-    r->next_alarm = na;
-    r->events = ev;
-    r->v1_read_clk = v1r;
-    r->led_change_clk = led;
-    gatn_have[u] = 1;
-    if (!ok) {
-        return;
-    }
     limit = na < cpu->stop_clk ? na : cpu->stop_clk;
-    if (limit <= clk) {
-        return;
+    if (limit <= clk || limit - clk > 0x7fffffff) {
+        return 0;
     }
-    k = (limit - clk) / p;
-    if (k == 0) {
-        return;
+    kp = (unsigned int)(limit - clk);
+    kp -= kp % cyc;
+    if (kp == 0) {
+        return 0;
     }
-    kp = k * p;
 #ifdef GIDLE_SHADOW
-    if (gidle_armed[u]) {
-        return;
-    }
-    gidle_full_take(&gidle_keep[u], drv, cpu);
+    gidle_full_take(&gidle_keep[drv->mynumber], drv, cpu);
 #endif
-    *(drv->clk_ptr) = clk + kp;
-#ifndef GIDLE_PLANT
-    v1->read_clk += kp;
+    if (port2 != 0 && motor) {
+        unsigned int k = rotation_sync_wait(d, clk + read2_at, cyc, again, kp / cyc);
+
+        if (k == ~0u) {
+            return 0;
+        }
+#ifdef GIDLE_SHADOW   /* the state as it is before the pass that sees the sync */
+        if (k < kp / cyc) {
+            gidle_full_put(&gidle_keep[drv->mynumber], drv, cpu);
+            if (k != 0) {
+                rotation_sync_wait(d, clk + read2_at, cyc, again, k);
+            }
+        }
 #endif
-    if (mled) {
-        d->led_last_change_clk += kp;
-        if (d->led_status) {
-            d->led_active_ticks += kp;
+        kp = k * cyc;
+        if (kp == 0) {
+            return 0;
         }
     }
+    *(drv->clk_ptr) = clk + kp;
+#ifndef GIDLE_PLANT   /* shadow test: a skip that forgets one clock must be caught */
+    if (port != 0) {
+        v1->read_clk += kp;
+    }
+    if (port2 != 0) {
+        v2->read_clk += kp;
+    }
+#endif
 #ifdef GIDLE_STATS
-    gatn_nskips[u]++;
-    gatn_nskipped[u] += kp;
+    glp_nskips[drv->mynumber]++;
+    glp_nskipped[drv->mynumber] += kp;
+    glp_note(g->pc, cyc, 0x100, kp);
 #endif
 #ifdef GIDLE_SHADOW
-    gidle_full_take(&gidle_pred[u], drv, cpu);
-    gidle_full_put(&gidle_keep[u], drv, cpu);
-    gidle_armed[u] = 1;
-    gidle_target[u] = clk + kp;
-    r->clk = clk;   /* the real passes run on: the record stays at this arrival */
-    (void)i;
-    return;
+    gidle_full_take(&gidle_pred[drv->mynumber], drv, cpu);
+    gidle_full_put(&gidle_keep[drv->mynumber], drv, cpu);
+    gidle_armed[drv->mynumber] = 1;
+    gidle_target[drv->mynumber] = clk + kp;
 #endif
-    r->clk += kp;
-    r->v1_read_clk += kp;
-    if (mled) {
-        r->led_change_clk += kp;
-    }
-    (void)i;
+    return 0;
 }
 '''
 
@@ -1147,7 +1833,6 @@ d = rep(d, """#define DRIVE_FETCH_LAST(b) (cpu->cpu_last_data = (b))
 """, """#define DRIVE_FETCH_LAST(b) (cpu->cpu_last_data = (b))
 #define DRIVE_JMP_HOOK(from) do { if (__builtin_expect((from) == 0xec9b && reg_pc == 0xebff, 0)) { gidle_arrival(drv, cpu); } } while (0)
 #define DRIVE_EVENT() (gidle_events[drv->mynumber]++)
-#define DRIVE_BRANCH_HOOK() do { if (__builtin_expect(reg_pc == 0xe87b, 0)) { gatn_arrival(drv, cpu); } } while (0)
 """)
 d = rep(d, """static void cpu_reset(diskunit_context_t *drv)
 {
@@ -1319,7 +2004,32 @@ void drivecpu_execute(diskunit_context_t *drv, CLOCK clk_value)
 #define bank_base (cpu->d_bank_base)
 """)
     d = rep(d, "reg_pc == 0xebff, 0)) { gidle_arrival(drv, cpu); }", "reg_pc == 0xebff, 0)) { DRIVE_EXPORT(); gidle_arrival(drv, cpu); }")
-    d = rep(d, "reg_pc == 0xe87b, 0)) { gatn_arrival(drv, cpu); }", "reg_pc == 0xe87b, 0)) { DRIVE_EXPORT(); gatn_arrival(drv, cpu); }")
+    # G-idle 4's hook: a loop closed twice in a row with the same registers, with more than 48 cycles to go to the next
+    # alarm or the slice's end (short slices, a C64 polling $DD00, stop here). lp_key: where the loop starts and the
+    # registers in one word (two loops with the same word only cost a look); lp_bad: a loop glp_try() can't work out.
+    d = rep(d, "#define CPU_ATTENTION (cpu->is_jammed)\n", """#define CPU_ATTENTION (cpu->is_jammed)
+    uint32_t lp_key = 0;
+    unsigned int lp_bad = 0x10000;
+#ifdef GIDLE_SHADOW   /* the check has to see every pass */
+#define DRIVE_LOOP_ROOM() 1
+#else
+#define DRIVE_LOOP_ROOM() ((int32_t)((uint32_t)*evp - (uint32_t)CLK) > 48)
+#endif
+#define DRIVE_LOOP_HOOK(from)                                                                          \\
+    do {                                                                                               \\
+        if (reg_pc <= (from)) {                                                                        \\
+            uint32_t key = (((((uint32_t)reg_a << 8) ^ reg_x) << 8) ^ reg_y) << 8 ^ reg_pc;            \\
+            if (key != lp_key) {                                                                       \\
+                lp_key = key;                                                                          \\
+            } else if (DRIVE_LOOP_ROOM() && reg_pc != lp_bad) {                                        \\
+                DRIVE_EXPORT();                                                                        \\
+                if (glp_try(drv, cpu)) {                                                               \\
+                    lp_bad = reg_pc;                                                                   \\
+                }                                                                                      \\
+            }                                                                                          \\
+        }                                                                                              \\
+    } while (0)
+""")
     # The C64 brings the drive up to date at every $DD00 access, ~2000 times a frame in the KERNAL's loads and mostly
     # for 4 or 11 cycles, so the way in counts: the clock sums in 32 bits (the 64-bit way for the rest: a gap over
     # 10000 cycles, a clock gone back), and the CPU loop's frame and registers only when the drive has cycles to run.

@@ -15,7 +15,7 @@ if(AMIC64_FASTCIA)
 		message(FATAL_ERROR "fastcia.py failed: KVICE's ciacore.c changed? (-DAMIC64_FASTCIA=OFF builds without)")
 	endif()
 	set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_LIST_DIR}/fastcia.py ${CMAKE_CURRENT_LIST_DIR}/upstream.py
-		${VICE_SRC}/core/ciacore.c)
+		${VICE_SRC}/core/ciacore.c ${VICE_SRC}/core/ciatimer.h)
 	set(FASTCIA_FOUND 0)
 	foreach(list_name VICE_COMMON_SRC VICE_X64_SRC)
 		list(FIND ${list_name} ${VICE_SRC}/core/ciacore.c FASTCIA_AT)

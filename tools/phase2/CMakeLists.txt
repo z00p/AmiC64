@@ -177,8 +177,13 @@ endif()
 # x64-app: x64 with AmiC64's own link-time change to VICE (src/amic64/amic64_autostart.c: autostart looks
 # once a raster line), for PC checks of what AmiC64 runs (tools/phase2/drive_regress.sh)
 emu(x64-app cfg vicii ${VICE_COMMON_SRC} ${VICE_X64_SRC} ${CMAKE_CURRENT_SOURCE_DIR}/../../src/amic64/amic64_autostart.c
-	${CMAKE_CURRENT_SOURCE_DIR}/../../src/amic64/amic64_drive.c ${CMAKE_CURRENT_SOURCE_DIR}/../../src/amic64/amic64_autodrive.c)
-target_link_options(x64-app PRIVATE -Wl,--wrap=autostart_advance -Wl,--wrap=vsync_do_vsync
+	${CMAKE_CURRENT_SOURCE_DIR}/../../src/amic64/amic64_drive.c ${CMAKE_CURRENT_SOURCE_DIR}/../../src/amic64/amic64_autodrive.c
+	${CMAKE_CURRENT_SOURCE_DIR}/../../src/amic64/amic64_cartsave.c)
+target_compile_definitions(x64-app PRIVATE AMIC64_CARTSAVE)
+target_link_options(x64-app PRIVATE -Wl,--wrap=easyflash_crt_attach -Wl,--wrap=easyflash_config_setup -Wl,--wrap=easyflash_detach -Wl,--wrap=easyflash_snapshot_read_module
+	-Wl,--wrap=gmod2_crt_attach -Wl,--wrap=gmod2_config_setup -Wl,--wrap=gmod2_detach -Wl,--wrap=gmod2_snapshot_read_module
+	-Wl,--wrap=flash040core_store -Wl,--wrap=m93c86_write_select
+	-Wl,--wrap=autostart_advance -Wl,--wrap=vsync_do_vsync
 	-Wl,--wrap=vdrive_command_execute -Wl,--wrap=serial_iec_bus_open -Wl,--wrap=serial_iec_bus_write -Wl,--wrap=serial_trap_attention -Wl,--wrap=serial_trap_send -Wl,--wrap=serial_trap_receive -Wl,--wrap=kvice_frame_checksum)
 # x64-drvtest: x64-app with a script of its own (drive_state_test.c): disk saves before and after state loads
 emu(x64-drvtest cfg vicii ${VICE_COMMON_SRC} ${VICE_X64_SRC} ${CMAKE_CURRENT_SOURCE_DIR}/../../src/amic64/amic64_autostart.c

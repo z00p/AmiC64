@@ -36,6 +36,14 @@ timer B down; 6.3 M alarms a minute, 39% of the PC's instructions), also exact t
 - stats mode counts any step done in one go while timer B wasn't settled as "bad" (none in 250 games)
   and can trace CIA1 between two clocks: FASTCIA_TRACE=from,to.
 
+A timer running with latch 0 (Lykia, VVVVV, Grand Prix Circuit: 8 of 60 games looked at; the RESTORE lock
+again) underflows on every cycle, and ciat_update (core/ciatimer.h) walked it cycle by cycle: 35 68k
+instructions for each of a frame's 19656 cycles. Once settled, a step leaves the timer's state as it was and
+counts one underflow, so all of them are done in one go, as VICE does for latch 1. The patched ciatimer.h is
+written beside ciacore.c, which includes it. timerlock mode runs VICE's own loop beside it on a copy and
+compares the state, count, clock and underflows at every call; timerplant gets one count wrong on purpose
+(the check must stop).
+
 Modes: none = the change; stats = the change + counts of alarms set and left out, printed at exit;
 probe = stock behaviour, prints both CIAs' registers once a timer alarm has run 2,000,000 times;
 census = stock behaviour, counts each CIA's timer alarms by the reason the next one is set, at exit.
@@ -53,8 +61,9 @@ if "--up" in args:
         sys.exit("fastcia.py: --up %s: no such folder (run upstream.py first)" % up)
 src, out = args[0], args[1]
 mode = args[2] if len(args) > 2 else ""
-if mode not in ("", "stats", "probe", "census"):
+if mode not in ("", "stats", "probe", "census", "timerlock", "timerplant"):
     sys.exit("fastcia.py: unknown mode " + mode)
+tmode, mode = (mode, "") if mode.startswith("timer") else ("", mode)
 os.makedirs(out, exist_ok=True)
 cia_base = up if up is not None and os.path.exists(os.path.join(up, "core", "ciacore.c")) else src
 c = open(os.path.join(cia_base, "core", "ciacore.c"), newline="").read()
@@ -493,4 +502,68 @@ else:
             DBG(("write SDR(2)""")
 
 open(os.path.join(out, "ciacore.c"), "w", newline="").write(c)
+
+# ---- a timer with latch 0: every cycle an underflow, done in one go ----
+hp = os.path.join(up, "core", "ciatimer.h") if up is not None else ""
+h = open(hp if hp and os.path.exists(hp) else os.path.join(src, "core", "ciatimer.h"), newline="").read()
+NL = "\r\n" if "\r\n" in h else "\n"
+if mode in ("", "stats"):
+    a = "_CIAT_FUNC int ciat_update(ciat_t *state, CLOCK cclk)"
+    e = "/*\n * Timer operations\n */".replace("\n", NL)
+    if h.count(a) != 1 or h.count(e) != 1:
+        sys.exit("fastcia.py: KVICE's ciatimer.h changed")
+    old = h[h.index(a):h.index(e)]           # VICE's own, for timerlock
+    h = rep(h, """        } else {
+            /* inc */
+            if (state->cnt && (t & CIAT_COUNT3)) {
+                state->cnt--;
+            }
+            t = ciat_table[t];
+            state->clk++;
+        }
+""", """        } else
+        if (t == (CIAT_OUT | CIAT_LOAD | CIAT_PHI2IN | CIAT_COUNT2 | CIAT_CR_START)
+            && state->cnt == 0
+            && state->latch == 0) {
+            /* AmiC64 fastcia.py: latch=0, settled: each cycle underflows and leaves the state as it is */
+            n += (int)(cclk - state->clk)%s;
+            state->clk = cclk;
+        } else {
+            /* inc */
+            if (state->cnt && (t & CIAT_COUNT3)) {
+                state->cnt--;
+            }
+            t = ciat_table[t];
+            state->clk++;
+        }
+""" % (" + (cclk > 20000000 ? 1 : 0)" if tmode == "timerplant" else ""))
+    if tmode:
+        h = h.replace(a, "_CIAT_FUNC int ciat_update_new(ciat_t *state, CLOCK cclk)")
+        h = h.replace(e, old.replace("int ciat_update(", "int ciat_update_old(") + """#include <stdio.h>
+#include <stdlib.h>
+static unsigned long tl_calls, tl_zero;
+static void tl_report(void)
+{
+    fprintf(stderr, "timerlock: %lu calls the same, %lu with latch 0\\n", tl_calls, tl_zero);
+}
+_CIAT_FUNC int ciat_update(ciat_t *state, CLOCK cclk)
+{
+    ciat_t o = *state;
+    int zero = state->latch == 0 && state->clk < cclk && (state->state & CIAT_CR_START);
+    int a = ciat_update_old(&o, cclk), b = ciat_update_new(state, cclk);
+
+    if (tl_calls++ == 0) {
+        atexit(tl_report);
+    }
+    tl_zero += zero;
+    if (a != b || o.state != state->state || o.cnt != state->cnt || o.clk != state->clk || o.latch != state->latch) {
+        fprintf(stderr, "timerlock: DIFFERENT at %lu: n %d/%d state %04x/%04x cnt %u/%u\\n", (unsigned long)cclk,
+                a, b, o.state, state->state, o.cnt, state->cnt);
+        abort();
+    }
+    return b;
+}
+
+""".replace("\n", NL) + e)
+open(os.path.join(out, "ciatimer.h"), "w", newline="").write(h)
 print("fastcia.py: wrote " + os.path.join(out, "ciacore.c") + (" (" + mode + ")" if mode else ""))

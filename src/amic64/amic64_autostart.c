@@ -208,6 +208,19 @@ void mouse_move(float dx, float dy);
 void paddles_button_left(int pressed);
 void mouse_1351_button_left(int pressed);
 void mouse_1351_button_right(int pressed);
+#ifdef AMIC64_CARTSAVE
+#include "machine.h"
+#include "interrupt.h"
+#include "archdep_exit.h"
+static void state_job(uint16_t addr, void *data)
+{
+    const char *j = data;
+    if (j[0] == 'q') archdep_vice_exit(0);   /* a state loaded winds the clock -limitcycles counts back */
+    int r = j[0] == 'w' ? machine_write_snapshot(j + 2, 0, 1, 0) : machine_read_snapshot((char *)j + 2, 0);
+    (void)addr;
+    fprintf(stderr, "state test: %s: %d\n", j, r);
+}
+#endif
 void __wrap_vsync_do_vsync(struct video_canvas_s *c)
 {
     static long frame;
@@ -287,6 +300,27 @@ void __wrap_vsync_do_vsync(struct video_canvas_s *c)
         }
     }
     amic64_fastboot_poll();
+#ifdef AMIC64_CARTSAVE
+    {   /* AMIC64_STATE=<frame>:<w, r or q>:<file>[,...]: a save state written or read there, or quit (cartsave_test.sh) */
+        static const char *st;
+        static int tried;
+        if (!tried) { tried = 1; st = getenv("AMIC64_STATE"); }
+        if (st != NULL && *st && frame >= atol(st)) {
+            static char job[300];
+            const char *k = strchr(st, ':');
+            if (k != NULL) {
+                snprintf(job, sizeof job, "%.*s", (int)strcspn(k + 1, ","), k + 1);
+                interrupt_maincpu_trigger_trap(state_job, job);
+            }
+            st = strchr(st, ',');
+            if (st != NULL) st++;
+        }
+    }
+    {
+        extern void amic64_cartsave_poll(void);
+        amic64_cartsave_poll();
+    }
+#endif
     __real_vsync_do_vsync(c);
 }
 

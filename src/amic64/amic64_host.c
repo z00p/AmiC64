@@ -49,6 +49,7 @@
 
 void amic64_trace(const char *what);
 extern int amic64_disks_warn;                /* amic64_diskcache.c: a disk couldn't be written back */
+#include "amic64_cartsave.h"
 
 #define AUD_SAMPLES   444          /* samples per PAL C64 frame handed to Paula (Arnold's block; the most) */
 #define AUD_PERIOD    160          /* PAL Paula period: 444 samples last one 50 Hz VBlank */
@@ -358,13 +359,16 @@ void video_canvas_resize(struct video_canvas_s *canvas, char resize_canvas)
 }
 
 /* Display > Palette (1.2): published 16-colour tables put over VICE's first 16 entries, as KVICE does */
-static const unsigned long pal_tables[2][16] = {
+static const unsigned long pal_tables[3][16] = {
     {   /* Colodore (Philip "pepto" Timmermann, 2017) */
         0x000000, 0xFFFFFF, 0x813338, 0x75CEC8, 0x8E3C97, 0x56AC4D, 0x2E2C9B, 0xEDF171,
         0x8E5029, 0x553800, 0xC46C71, 0x4A4A4A, 0x7B7B7B, 0xA9FF9F, 0x706DEB, 0xB2B2B2 },
     {   /* Pepto, PAL (2001) */
         0x000000, 0xFFFFFF, 0x68372B, 0x70A4B2, 0x6F3D86, 0x588D43, 0x352879, 0xB8C76F,
-        0x6F4F25, 0x433900, 0x9A6759, 0x444444, 0x6C6C6C, 0x9AD284, 0x6C5EB5, 0x959595 }
+        0x6F4F25, 0x433900, 0x9A6759, 0x444444, 0x6C6C6C, 0x9AD284, 0x6C5EB5, 0x959595 },
+    {   /* Frodo: its own from before Pepto's ("traditional Frodo colors", Display.cpp, Christian Bauer; 1.4, a user's wish) */
+        0x000000, 0xFFFFFF, 0x990000, 0x00FFCC, 0xCC00CC, 0x44CC44, 0x110099, 0xFFDD00,
+        0xAA5500, 0x663300, 0xFF6666, 0x404040, 0x808080, 0x66FF66, 0x7777FF, 0xC0C0C0 }
 };
 static struct palette_s *pal_vice;           /* VICE's palette, as it last gave it */
 static int pal_applied = -1;
@@ -372,7 +376,7 @@ static int pal_applied = -1;
 int video_canvas_set_palette(struct video_canvas_s *canvas, struct palette_s *palette)
 {
     unsigned int i;
-    int p = amic64_menu.palette > 0 && amic64_menu.palette <= 2 ? amic64_menu.palette : 0;
+    int p = amic64_menu.palette > 0 && amic64_menu.palette <= 3 ? amic64_menu.palette : 0;
 
     canvas->palette = palette;
     pal_vice = palette;
@@ -702,6 +706,11 @@ static void presync_body(void)
         amic64_disks_warn = 0;
         Sys_OsdMessage("Disk not saved: can't write it");
     }
+    amic64_cartsave_poll();
+    if (amic64_cartsave_warn) {
+        amic64_cartsave_warn = 0;
+        Sys_OsdMessage("Game not saved: can't write it");
+    }
     keys_read();
     if (Sys_Poll()) {
         archdep_vice_exit(0);
@@ -760,6 +769,15 @@ static void stick_set(int port, unsigned v)
     joystick_event_playback(0, all);
 }
 
+/* Controls > Second button jumps: a C64 joystick has one button, and many games jump with up */
+static unsigned stick_bits(unsigned b)
+{
+    if (amic64_menu.button2 && (b & SYS_JOY_FIRE2)) {
+        b = (b | SYS_JOY_UP) & ~(unsigned)SYS_JOY_DOWN;      /* never both: no real stick does that */
+    }
+    return b & 0x1f;
+}
+
 static void amic64_read_sticks(void)
 {
     unsigned joy;
@@ -767,9 +785,9 @@ static void amic64_read_sticks(void)
     if (!disp_open) {
         return;
     }
-    joy = (Sys_ReadJoystick() | key_joy) & 0x1f;
+    joy = stick_bits(Sys_ReadJoystick() | key_joy);
     {
-        unsigned j1 = amic64_menu.pad2 > SYS_PAD2_NONE ? Sys_Pad2Bits & 0x1f : 0;
+        unsigned j1 = amic64_menu.pad2 > SYS_PAD2_NONE ? stick_bits(Sys_Pad2Bits) : 0;
         int sw = amic64_menu.swapports;
 
         if (joy != joy_prev) {
@@ -1008,7 +1026,7 @@ void vsyncarch_postsync(void)
         test_keys_run();
     }
     amic64_fastboot_poll();
-    if (amic64_canvas != NULL && pal_vice != NULL && pal_applied != (amic64_menu.palette > 0 && amic64_menu.palette <= 2 ? amic64_menu.palette : 0)) {
+    if (amic64_canvas != NULL && pal_vice != NULL && pal_applied != (amic64_menu.palette > 0 && amic64_menu.palette <= 3 ? amic64_menu.palette : 0)) {
         video_canvas_set_palette(amic64_canvas, pal_vice);   /* Display > Palette changed */
     }
     if (frame_no == test_save) {

@@ -1,5 +1,5 @@
 """Lay out the release drawer as z00p snapshotted it on the A1200 (16 Dec 2026, Games:Emulators/AmiC64):
-icon positions for the program, AGA, RTG and the three drawers, text icons (MultiView) for the four
+icon positions for the program, AGA, RTG and the four drawers, text icons (MultiView) for the four
 text files so they show and stay put, and the drawer window's size.
   python -I tools/menu/layout.py build/release
 templates/text.info is AmiPCEngine's ReadMe.txt.info (z00p's own page picture)."""
@@ -9,6 +9,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 POS = {                                   # icon -> (x, y), Workbench icon coordinates in the drawer
     'AmiC64.info': (59, 15), 'AGA.info': (20, 81), 'RTG.info': (107, 81),
     'DRIVES.info': (293, 4), 'Game Prefs.info': (294, 69), 'C64.info': (293, 129),
+    'Saves.info': (202, 163),             # 1.4: the free spot in the bottom row
 }
 TEXT = {'LICENSE-rtgfw.info': (195, 8), 'ROMs.txt.info': (194, 82),   # read off the photo of the snapshot
         'COPYING.info': (26, 153), 'ReadMe.txt.info': (109, 153)}
