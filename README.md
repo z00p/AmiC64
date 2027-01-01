@@ -48,7 +48,7 @@ when a game needs one for its own fast loader or copy protection.
 
 Screenshots from VICE's x64, the core AmiC64 runs. Games are their makers' own; none come with AmiC64.
 
-## The PowerPC beside the 68k (2.0 Preview)
+## The PowerPC beside the 68k (new in 2.0)
 
 Emu68 26 can run PowerPC code on a second core of the Pi while the 68k carries on with its own work. AmiC64 uses it
 for a new SID quality, **Exact (PowerPC)**: reSID worked out one cycle at a time, which is far too much for the 68k.
@@ -87,6 +87,9 @@ Without an Emu68 PowerPC, AmiC64 runs as before and everything stays on the 68k.
   envelope on the one-cycle model's time, and fixes for ENV3, 8580 writes and save states, applied the
   same way. `tools/sid/fir27.py` makes the filter that goes with it. It also cuts the work a sample
   takes, with the same output.
+- `tools/phase2/drivesound.cmake`: takes the 1541's motor and head recordings out of VICE's own source at build time,
+  for the drive sound option (`src/amic64/amic64_drivesound.c`). `tools/drivesound` plays a PC run's drive noises
+  to a file, to compare with VICE's.
 - `tools/leadsim`: a PC model of the AGA frame pacing, using the same rule files as AmiC64
   (`src/amiga/lead_drop.h` and `src/amiga/late_start.h`).
 - `tools/phase2/hotloop.py`: a cheaper 6510 loop and VIC-II register paths, applied the same way
@@ -126,3 +129,4 @@ get the plain build.
 VICE: the VICE team, with reSID by Dag Lem. KVICE: krabobmkd. The first Amiga VICE: AmiDog. The
 Amiga layer: Arnold for Amiga, with CD32 pad reading the FAmiga way (Afrotechmods). rtgfw: MIT
 (`src/amiga/rtgfw`). Palettes: Colodore and Pepto by Philip "Pepto" Timmermann, Frodo's by Christian Bauer.
+Drive recordings: Kajtar Zsolt, from VICE.

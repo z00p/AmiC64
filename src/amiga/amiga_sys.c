@@ -29,7 +29,7 @@
 #include <stdarg.h>
 
 unsigned long __stack = 256 * 1024;   /* libnix: enlarge the stack at start */
-static const char ver[] __attribute__((used)) = "AmiC64 2.0 Preview (VICE 3.10; Amiga layer from Arnold 2.2), GPL-2.0";
+static const char ver[] __attribute__((used)) = "AmiC64 2.0 Preview 2 (VICE 3.10; Amiga layer from Arnold 2.2), GPL-2.0";
 
 /* ---- diagnostic log ----
  * Buffered (15 Dec 2026): with the drawer on the NAS every flushed line was a network write of
@@ -2463,7 +2463,7 @@ out:
 static volatile int stall_stage, stall_irqs;
 static struct Task *stall_t[STALL_TASKS];
 static char stall_name[STALL_TASKS][24];
-static volatile unsigned long stall_tn[STALL_TASKS], stall_sn[4], stall_other;
+static volatile unsigned long stall_tn[STALL_TASKS], stall_sn[5], stall_other;
 static unsigned long stall_vb, stall_disp;
 void Sys_StallIrq(void)               /* in the interrupt that feeds the sound (Paula's, or the VBlank's) */
 {
@@ -2472,7 +2472,7 @@ void Sys_StallIrq(void)               /* in the interrupt that feeds the sound (
 	int i, k;
 	if (!stall_stage || ++stall_irqs < STALL_IRQS) return;
 	t = SysBase->ThisTask;
-	stall_sn[stall_stage & 3]++;
+	stall_sn[stall_stage <= 4 ? stall_stage : 0]++;
 	for (i = 0; i < STALL_TASKS; i++) {
 		if (stall_tn[i] && stall_t[i] == t) { stall_tn[i]++; return; }
 		if (!stall_tn[i]) {
@@ -2485,7 +2485,7 @@ void Sys_StallIrq(void)               /* in the interrupt that feeds the sound (
 	}
 	stall_other++;
 }
-void Sys_StallStage(int stage)        /* 1 a frame starts (the emulation), 2 its sound, 3 its picture, 0 it's over */
+void Sys_StallStage(int stage)        /* 1 a frame starts (the emulation), 2 its sound, 3 its picture, 4 waiting for the next, 0 it's over */
 {
 	if (stage == 1) {
 		stall_stage = 0;
@@ -2498,9 +2498,9 @@ void Sys_StallStage(int stage)        /* 1 a frame starts (the emulation), 2 its
 void Sys_StallReport(long frame, unsigned long us)   /* after stage 0 */
 {
 	int i;
-	Sys_Log("stall: frame %ld, %lu us: %lu VBlanks, %lu task switches, %d sound interrupts; in emulation %lu, sound %lu, picture %lu",
+	Sys_Log("stall: frame %ld, %lu us: %lu VBlanks, %lu task switches, %d sound interrupts; in emulation %lu, sound %lu, picture %lu, waiting %lu",
 		frame, us, (unsigned long)GfxBase->VBCounter - stall_vb, (unsigned long)SysBase->DispCount - stall_disp, stall_irqs,
-		stall_sn[1], stall_sn[2], stall_sn[3]);
+		stall_sn[1], stall_sn[2], stall_sn[3], stall_sn[4]);
 	for (i = 0; i < STALL_TASKS && stall_tn[i]; i++)
 		Sys_Log("stall: %s had the CPU at %lu of them%s", stall_name[i], stall_tn[i], stall_t[i] == FindTask(NULL) ? " (AmiC64)" : "");
 	if (stall_other) Sys_Log("stall: other tasks at %lu", stall_other);

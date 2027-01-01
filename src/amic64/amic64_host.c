@@ -45,6 +45,7 @@
 #include "amiga_sys.h"
 #include "screenshot.h"
 #include "amic64_ui.h"
+#include "amic64_drivesound.h"
 #include "keymaplogic.h"
 
 void amic64_trace(const char *what);
@@ -879,7 +880,8 @@ void amic64_swap_done(void)                  /* the swap took a while: no catch-
 
 static void amic64_audio_frame(void)
 {
-    int i, n = aud_n;
+    static int16_t drv[AUD_SAMPLES];         /* the 1541's own noises */
+    int i, n = aud_n, drive = amic64_drivesound_frame(drv, n, SOUND_RATE);
     uint16_t *s = (uint16_t *)block;
 
     if (fifo_n < n) {                        /* short: hold the last level */
@@ -893,6 +895,11 @@ static void amic64_audio_frame(void)
             if (i < fifo_n) {                /* the held level (silence) doesn't use up the fade */
                 fade_in--;
             }
+        }
+        if (drive) {
+            int32_t x = (int32_t)v + drv[i];
+
+            v = (int16_t)(x > 32767 ? 32767 : x < -32768 ? -32768 : x);
         }
 
         /* Arnold's audio takes his CPC core's unsigned samples (0..32383, silence mid-way, the DC
@@ -925,7 +932,7 @@ static void amic64_audio_frame(void)
 /* test switches (AmigaDOS variables, read once): AMIC64_FRAMES=n quits after n frames (runs that end
    by themselves, for WinUAE and the A1200), AMIC64_SNAP=n saves the picture at frame n as
    PROGDIR:snap-<n>.png */
-static long test_frames = -1, test_snap = -1, rec_secs = -1, test_help = -1, test_save = -1, test_load = -1, test_ffwd = -1, test_stall = -1, test_late = -1, test_late_ms = -1;
+static long test_frames = -1, test_snap = -1, rec_secs = -1, test_help = -1, test_save = -1, test_load = -1, test_ffwd = -1, test_stall = -1, test_stallwait = -1, test_late = -1, test_late_ms = -1;
 static int test_read = 0, was_warp = 0, tape_fast_was = 0;
 
 /* Power ON (17 Dec 2026): fast tape left on from the last game ends here, before VICE's autostart
@@ -1001,6 +1008,7 @@ void vsyncarch_postsync(void)
         rec_secs = amic64_env("AMIC64_REC");
         test_help = amic64_env("AMIC64_HELPAT");   /* test: press Help at this frame (the menu, for remote checks) */
         test_stall = amic64_env("AMIC64_STALLTEST");
+        test_stallwait = amic64_env("AMIC64_STALLWAIT");
         test_late = amic64_env("AMIC64_LATETEST");   /* test: 25 ms lost every this many frames (AGA lateness) */
         test_late_ms = amic64_env("AMIC64_LATEMS");   /* or this many ms */
         if (amic64_env("AMIC64_AUDIT") > 0) {
@@ -1172,7 +1180,7 @@ void vsyncarch_postsync(void)
     {
         unsigned long now = Sys_Micros();
 
-        Sys_StallStage(0);
+        Sys_StallStage(4);
         if (split_on && busy_t0 != 0) {
             split_show += now - split_t1 - Sys_FlipWaitUs;
             split_n++;
@@ -1201,8 +1209,19 @@ void vsyncarch_postsync(void)
     if (frame_no == test_help) {
         help_pressed = 1;
     }
-    behind = Sys_WaitFrame();
-    busy_t0 = Sys_Micros();
+    {
+        unsigned long w = Sys_Micros();
+
+        behind = Sys_WaitFrame();
+        if (test_stallwait >= 0 && frame_no == test_stallwait) {   /* AMIC64_STALLWAIT=n: a 1 s stall in that frame's wait */
+            while (Sys_Micros() - w < 1000000) { }
+        }
+        busy_t0 = Sys_Micros();
+        if (busy_t0 - w >= 300000) {         /* the rare freeze of 1 Jan 2027 (6.4 s) was in here */
+            Sys_StallStage(0);
+            Sys_StallReport(frame_no, busy_t0 - w);
+        }
+    }
     Sys_StallStage(1);
     if (disp_open && stick_reread) {
         keys_read();

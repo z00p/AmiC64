@@ -44,6 +44,7 @@ list(APPEND VICE_COMMON_SRC
 	${KVICE_LINUX}/kvice_linux_stubs.c
 	${KVICE_LINUX}/kvice_framecheck.c)
 
+include(${CMAKE_CURRENT_SOURCE_DIR}/drivesound.cmake)   # the 1541's own noises, in place of amiga_nosoundfx.c
 include(${CMAKE_CURRENT_SOURCE_DIR}/upstream.cmake)   # fixes from VICE trunk after 3.10 (off by default)
 include(${CMAKE_CURRENT_SOURCE_DIR}/fast1541.cmake)   # the faster True 1541: patched copies of three drive files
 include(${CMAKE_CURRENT_SOURCE_DIR}/fastcia.cmake)   # the faster CIA timer B: a patched copy of ciacore.c
@@ -171,7 +172,8 @@ set(RESID2X_SRC ${RESID_SRC})
 list(REMOVE_ITEM RESID2X_SRC ${VICE_SRC}/sid/resid.cc)
 amic64_sidbox(RESID2X_SRC)
 list(APPEND RESID2X_SRC ${CMAKE_CURRENT_SOURCE_DIR}/resid2x_inner.cc ${CMAKE_CURRENT_SOURCE_DIR}/resid2x_engine.c)
-emu(x64-resid2x-rec cfg-resid vicii ${VICE_COMMON_REC} ${CMAKE_BINARY_DIR}/rec/sound.c ${VICE_X64_SRC} ${RESID2X_SRC})
+emu(x64-resid2x-rec cfg-resid vicii ${VICE_COMMON_REC} ${CMAKE_BINARY_DIR}/rec/sound.c ${VICE_X64_SRC} ${RESID2X_SRC} ${CMAKE_CURRENT_SOURCE_DIR}/../drivesound/log.c)
+target_link_options(x64-resid2x-rec PRIVATE -Wl,--wrap=drive_sound_update -Wl,--wrap=drive_sound_head)   # AMIC64_DRVLOG=file (tools/drivesound)
 endif()
 
 # x64-app: x64 with AmiC64's own link-time change to VICE (src/amic64/amic64_autostart.c: autostart looks

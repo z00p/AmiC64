@@ -45,6 +45,7 @@ list(APPEND VICE_COMMON_SRC
 	${CMAKE_CURRENT_SOURCE_DIR}/amic64_bench.c
 	${CMAKE_CURRENT_SOURCE_DIR}/amiga_headless_stubs.c)
 
+include(${CMAKE_CURRENT_SOURCE_DIR}/../drivesound.cmake)   # the 1541's own noises, in place of amiga_nosoundfx.c
 include(${CMAKE_CURRENT_SOURCE_DIR}/../upstream.cmake)   # fixes from VICE trunk after 3.10 (off by default)
 include(${CMAKE_CURRENT_SOURCE_DIR}/../fast1541.cmake)   # the faster True 1541: patched copies of three drive files
 include(${CMAKE_CURRENT_SOURCE_DIR}/../fastcia.cmake)   # the faster CIA timer B: a patched copy of ciacore.c

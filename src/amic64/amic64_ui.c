@@ -47,6 +47,7 @@
 #include "amic64_ui.h"
 #include "amic64_gb64.h"
 #include "amic64_drive.h"
+#include "amic64_drivesound.h"
 #include "c64cartsystem.h"
 
 void amic64_fastboot_cancel(void);           /* amic64_autostart.c */
@@ -95,7 +96,7 @@ static void copy_settings(struct SysMenu *d, const struct SysMenu *s)
     d->sound = s->sound; d->tone = s->tone; d->loud = s->loud; d->paula14 = s->paula14; d->sidq = s->sidq; d->sidchip = s->sidchip;
     d->model = s->model; d->truedrive = s->truedrive; d->diskwrite = s->diskwrite; d->joykeys = s->joykeys;
     d->swapports = s->swapports; d->pad = s->pad; d->pad2 = s->pad2; d->usbpads = s->usbpads; d->video = s->video;
-    d->scan = s->scan; d->ahiout = s->ahiout; d->ahimode = s->ahimode; d->drivelight = s->drivelight;
+    d->scan = s->scan; d->ahiout = s->ahiout; d->ahimode = s->ahimode; d->drivelight = s->drivelight; d->drivesound = s->drivesound;
     d->reu = s->reu; d->autovideo = s->autovideo; d->fasttape = s->fasttape; d->fastload = s->fastload; d->palette = s->palette; d->agapos = s->agapos; d->button2 = s->button2; d->paddles = s->paddles;
     d->rtgpref = s->rtgpref;
     strcpy(d->remap, s->remap);
@@ -106,7 +107,7 @@ static void copy_settings(struct SysMenu *d, const struct SysMenu *s)
  * the menu are for the game that's started from it, and stay with that game until another one is started. The
  * game's prefs file isn't touched. */
 #define PICKS(X) X(sound) X(tone) X(loud) X(paula14) X(sidq) X(sidchip) X(model) X(truedrive) X(diskwrite) X(joykeys) \
-    X(swapports) X(pad) X(pad2) X(usbpads) X(video) X(scan) X(ahiout) X(ahimode) X(drivelight) X(reu) X(autovideo) \
+    X(swapports) X(pad) X(pad2) X(usbpads) X(video) X(scan) X(ahiout) X(ahimode) X(drivelight) X(drivesound) X(reu) X(autovideo) \
     X(fasttape) X(fastload) X(palette) X(agapos) X(button2) X(paddles) X(rtgpref)
 #define X(f) PICK_##f,
 enum { PICKS(X) PICK_remap };
@@ -193,6 +194,7 @@ static int setting(struct SysMenu *m, const char *name, const char *v)
     else if (word_is(name, "louder")) m->loud = atoi(v) != 0;
     else if (word_is(name, "paula14")) m->paula14 = atoi(v) != 0;
     else if (word_is(name, "drivelight")) m->drivelight = atoi(v) != 0;
+    else if (word_is(name, "drivesound")) m->drivesound = atoi(v) != 0;
     else if (word_is(name, "autovideo")) m->autovideo = atoi(v) != 0;
     else if (word_is(name, "fasttape")) m->fasttape = atoi(v) != 0;
     else if (word_is(name, "fastload")) m->fastload = atoi(v) != 0;
@@ -252,6 +254,7 @@ static int save_file(const struct SysMenu *m, const char *name, const char *what
             sidq_words[m->sidq >= 0 && m->sidq <= 3 ? m->sidq : 0], m->sidchip ? 8580 : 6581, m->truedrive == 2 ? "auto" : m->truedrive ? "true" : "virtual", m->diskwrite);
     fprintf(f, "sound=%d\ntone=%s\nlouder=%d\npaula14=%d\nsoundout=%s\n", m->sound, Sys_ToneWords[m->tone >= 0 && m->tone <= 2 ? m->tone : 0], m->loud,
             m->paula14, m->ahiout ? "ahi" : "paula");
+    fprintf(f, "drivesound=%d\n", m->drivesound);
     if (m->ahimode) fprintf(f, "ahimode=$%08lX\n", m->ahimode); else fprintf(f, "ahimode=auto\n");
     fprintf(f, "joykeys=%d\nswapports=%d\nbutton2=%s\npaddles=%d\npad=%d\npad2=%s\nusbpads=%d\n", m->joykeys, m->swapports, m->button2 ? "up" : "off", m->paddles, m->pad,
             Sys_Pad2Words[m->pad2 >= 0 && m->pad2 < SYS_PAD2_TYPES ? m->pad2 : 0], m->usbpads);
@@ -553,6 +556,7 @@ static void apply_settings(void)
     Sys_AudioLoud = m->loud;
     Sys_Audio14 = m->paula14;
     Sys_DriveLight = m->drivelight;
+    amic64_drivesound = m->drivesound;
     Sys_AudioAhi = m->ahiout && Sys_AhiAllowed();
     Sys_AudioAhiMode = m->ahimode;
     Sys_PadType = m->pad;

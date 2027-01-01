@@ -1,5 +1,5 @@
-AmiC64 for Amiga 2.0 Preview (1.1.2027)
-=======================================
+AmiC64 for Amiga 2.0 Preview 2 (1.1.2027)
+=========================================
 Commodore 64 emulator for AGA and RTG Amigas, built on VICE 3.10.
 VICE (c) the VICE team; Amiga version by z00p. GPL-2.0 (see COPYING).
 It needs a PiStorm with Emu68, or WinUAE with its JIT: a real 68060 is
@@ -114,7 +114,7 @@ The menu
             expansion, Write disks back, PAL/NTSC from GameBase64,
             Import GameBase64
   Sound     sound on/off, SID quality and chip, tone, Louder, Paula 14-bit,
-            Paula or AHI output and the AHI mode
+            Drive sound, Paula or AHI output and the AHI mode
   Controls  keyboard as joystick, swap joystick ports, second button jumps,
             mouse (paddles or 1351), Pad 1 and Pad 2, USB pads, key maps
             and the key map editor
@@ -252,8 +252,13 @@ Sound
   If the PowerPC stops answering, AmiC64 carries on with High.
   SID chip: 6581 (the C64's, which most games were written for) or 8580 (the
   C64C's). Paula 14-bit uses all four Paula channels for much less hiss.
-  Sound tone: Bright, Soft or Warm (like an A1200's filter). Louder doubles
-  the level (+6 dB); it's on unless you untick it.
+  Sound tone: Bright, Soft or Warm (like an A1200's filter). Louder
+  turns the sound up by 8 dB, about two and a half times the level. It's on
+  unless you untick it.
+  Drive sound lets you hear the 1541's motor and head while it works. Only
+  the true 1541 has them, so with Drive 8 on Virtual you won't hear anything,
+  and on Automatic only once the true 1541 has taken over. It's off unless
+  you tick it.
   AHI: Sound Output > AHI sends the sound through AHI instead of Paula, for
   example to the PiStorm's HDMI. On the AGA screen you'll only hear it if the
   AGA picture goes out over the PiStorm's HDMI too; AmiC64 warns about that.
@@ -296,6 +301,7 @@ Known issues
 
 Credits
   VICE        the VICE team (www.vice-emu.org), including reSID by Dag Lem
+              and the drive recordings by Kajtar Zsolt
   KVICE       krabobmkd: the Amiga build of VICE that AmiC64 starts from
   AmiDog      the original Amiga port of VICE
   Amiga side  display, sound, menu and pads from Arnold for Amiga (z00p);
@@ -308,6 +314,10 @@ Licence
   GPL-2.0, as VICE (see COPYING). The source is on GitHub (z00p/AmiC64).
 
 History
+  2.0 Preview 2 (1.1.2027)
+                         Drive sound (Sound menu): hear the 1541's motor and
+                         head while the true 1541 works. It's off until you
+                         tick it. Louder is louder: +8 dB, it was +6.
   2.0 Preview (1.1.2027)  New SID quality: Exact (PowerPC), under Sound. The
                          SID is worked out cycle by cycle on Emu68's
                          PowerPC, alongside the 68k. High is still the

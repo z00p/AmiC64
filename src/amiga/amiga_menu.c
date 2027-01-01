@@ -33,6 +33,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "amiga_sys.h"
+#include "loud_db.h"
 #include "keymaplogic.h"
 #include "amiga_logo.h"
 #include "amiga_bigmenu.h"
@@ -72,6 +73,7 @@ enum { M_NONE, M_LOADCART, M_LOADA, M_LOADB, M_EJECTALL, M_KEYS, M_SHOT, M_SAVE,
        M_AUTOTAPE,   /* auto-start tapes (1.5) */
        M_HDMISOUND,  /* HDMI sound through AHI (RTG screen) */
        M_LOUD,       /* AmiC64: Sound > Louder */
+       M_DRVSND,     /* AmiC64: Sound > Drive sound (1 Jan 2027) */
        M_TONE0, M_TONE1, M_TONE2,   /* Sound tone, Paula and HDMI (hdmifilt) */
        M_LIGHT,      /* AmiC64: Display > Drive light (15 Dec 2026) */
        M_PAL0, M_PAL1, M_PAL2, M_PAL3,   /* AmiC64: Display > Palette (1.2) */
@@ -236,8 +238,9 @@ static struct NewMenu nm[] = {
 	{ NM_SUB, (STRPTR)"Bright (unfiltered)", NULL, CHECKIT, X(0), (APTR)M_TONE0 },
 	{ NM_SUB, (STRPTR)"Soft (4.5 kHz)", NULL, CHECKIT, X(1), (APTR)M_TONE1 },
 	{ NM_SUB, (STRPTR)"Warm (3.3 kHz, A1200 filter)", NULL, CHECKIT, X(2), (APTR)M_TONE2 },
-	{ NM_ITEM, (STRPTR)"Louder (+6 dB)", NULL, CHECKIT | MENUTOGGLE, 0, (APTR)M_LOUD },
+	{ NM_ITEM, (STRPTR)"Louder (" LOUD_DB ")", NULL, CHECKIT | MENUTOGGLE, 0, (APTR)M_LOUD },
 	{ NM_ITEM, (STRPTR)"Paula 14-bit (all four channels)", NULL, CHECKIT | MENUTOGGLE, 0, (APTR)M_P14 },
+	{ NM_ITEM, (STRPTR)"Drive sound (true 1541)", NULL, CHECKIT | MENUTOGGLE, 0, (APTR)M_DRVSND },
 	{ NM_ITEM, NM_BARLABEL, NULL, 0, 0, NULL },
 	{ NM_ITEM, (STRPTR)"Sound Output", NULL, 0, 0, NULL },
 	{ NM_SUB, (STRPTR)"Paula", NULL, CHECKIT, X(0), (APTR)M_OUTPAULA },
@@ -896,6 +899,7 @@ static void set_checks(struct SysMenu *m)
 		if (id >= M_PRESET0 && id < M_PRESET0 + MAXPRESETS) want = KeyMap_PresetOf(m->remap) == id - M_PRESET0;
 		if (id >= M_DISK0 && id < M_DISK0 + SYS_DISKS) want = id - M_DISK0 == m->disk_cur;
 		if (id == M_P14) want = m->paula14 ? 1 : 0;
+		if (id == M_DRVSND) want = m->drivesound ? 1 : 0;
 		if (id == M_LOUD) want = m->loud ? 1 : 0;
 		if (id == M_LIGHT) want = m->drivelight ? 1 : 0;
 		if (id == M_AUTOVIDEO) want = m->autovideo ? 1 : 0;
@@ -1118,7 +1122,7 @@ static int open_menu(struct SysMenu *m)
 #ifdef AMIC64_TESTNAME   /* a test build says which one it is (cmake -DAMIC64_TESTNAME=name) */
 	sprintf(wintitle, "AmiC64 2.0 test build " AMIC64_TESTNAME " - VICE 3.10 - built %.17s", Sys_Built);
 #else
-	sprintf(wintitle, "AmiC64 2.0 Preview - core: VICE 3.10 - built %.11s", Sys_Built);
+	sprintf(wintitle, "AmiC64 2.0 Preview 2 - core: VICE 3.10 - built %.11s", Sys_Built);
 #endif
 	}
 #ifndef NO_BIGMENU
@@ -1473,7 +1477,11 @@ static int menu_pick(struct SysMenu *m, struct MenuItem *item)
 		break;
 #endif
 	case M_LOUD: m->loud = checked;
-		status(checked ? "Louder: the sound at twice the level (+6 dB)." : "Louder off: the sound at its normal level.");
+		status(checked ? "Louder: the sound at a higher level (" LOUD_DB ")." : "Louder off: the sound at its normal level.");
+		break;
+	case M_DRVSND: m->drivesound = checked;
+		status(!m->drivesound ? "Drive sound off." : m->truedrive == 0 ? "Drive sound: only the true 1541 has one. Drive 8 is on Virtual now."
+			: "Drive sound: the 1541's motor and head, when the true 1541 is running.");
 		break;
 	case M_TONE0: case M_TONE1: case M_TONE2: m->tone = id - M_TONE0;
 		tone_status(m->tone);

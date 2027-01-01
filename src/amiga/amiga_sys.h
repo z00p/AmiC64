@@ -50,7 +50,7 @@ extern int Sys_AudioAhi;             /* before Sys_AudioOpen: HDMI sound through
 int  Sys_AudioAhiOn(void);           /* 1: this open went to AHI, 0: Paula */
 extern int Sys_FlipLine;             /* AGA pacing by the line the copper loads the picture's address at (0: by the VBlank) */
 extern int Sys_FlipDiag;             /* test: when each AGA flip reaches the screen */
-extern int Sys_AudioLoud;            /* Sound > Louder: +6 dB (loud.h) */
+extern int Sys_AudioLoud;            /* Sound > Louder (loud.h) */
 extern int Sys_AudioTone;            /* hdmifilt: the sound's low-pass, Paula and HDMI: 0 bright (off), 1 soft, 2 warm (A1200 filter) */
 /* Sound capture (amiga_audrec.c, AmiC64 14 Dec 2026): the core's blocks, the blocks as Paula/AHI gets them,
  * and the order they played in (drops, repeats), kept in memory and written by Sys_AudioRecSave:
@@ -130,6 +130,7 @@ struct SysMenu {
 	int sidq;                /* SID quality: 0 high (reSID at 2x, the default), 1 fast reSID, 2 FastSID, 3 exact (reSID on Emu68's PPC) */
 	int sidchip;             /* SID chip: 0 6581, 1 8580 */
 	int paula14;             /* Paula 14-bit (4 channels), the default */
+	int drivesound;          /* AmiC64: Sound > Drive sound: the true 1541's motor and head (1 Jan 2027), off by default */
 	int drivelight;          /* AmiC64: the drive 8 / tape light in the picture's corner (on by default) */
 	int palette;             /* AmiC64: 0 VICE's own, 1 Colodore, 2 Pepto (17 Dec 2026, 1.2), 3 Frodo (1.4) */
 	int agapos;              /* AmiC64: where the picture is on the AGA screen (Sys_AgaPos, 1.4) */
@@ -276,7 +277,7 @@ void Sys_Message(const char *text);  /* requester */
  * hardware leaves a trace. Sys_LogOpen truncates it; Sys_Log appends. */
 void Sys_LogOpen(void);
 void Sys_Heartbeat(long frame, long behind_us);   /* one log line about once a second */
-void Sys_StallStage(int stage);   /* 1 a frame starts (the emulation), 2 its sound, 3 its picture, 0 over */
+void Sys_StallStage(int stage);   /* 1 a frame starts (the emulation), 2 its sound, 3 its picture, 4 waiting for the next, 0 over */
 void Sys_StallIrq(void);          /* the audio interrupt's look at who has the CPU in a stalled frame */
 void Sys_StallReport(long frame, unsigned long us);
 extern int Sys_PadType;             /* 0 standard 2-button joystick, 1 CD32 pad (no auto-detection) */

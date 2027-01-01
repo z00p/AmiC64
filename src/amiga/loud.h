@@ -1,15 +1,17 @@
-/* loud.h: Sound > Louder (30 Dec 2026; amiga_audio.c): twice the level (+6 dB), as z00p picked by ear.
+/* loud.h: Sound > Louder (30 Dec 2026; amiga_audio.c): the sound's level up by LOUD_DB, as z00p picked by ear (+6 dB then,
+ * more since 1 Jan 2027).
  *
  * VICE's sound swings at most 16384 either side here, all that Paula can play, but most tunes stay well below half of
- * that. So it is doubled, and what would then land in the top quarter is rounded off (tanh) instead of cut flat: in
- * the loudest tune measured (Arkanoid) under half a percent of the samples would have gone over. AHI has 16 bits, so
- * there it is only doubled. No Amiga calls in here: tools/loudtest checks it on the PC. */
+ * that. So it is made louder, and what would then land in the top quarter is rounded off (tanh) instead of cut flat. AHI
+ * has 16 bits, twice Paula's swing, and gets the same curve with one more bit kept. No Amiga calls in here:
+ * tools/loudtest checks it on the PC. */
 #ifndef LOUD_H
 #define LOUD_H
 
-#define LOUD_KNEE 6144         /* from here on (12288 of 16384 once doubled) the curve */
+#include "loud_db.h"
+#define LOUD_KNEE 12288        /* of 16384, once louder: from here on the curve */
 
-/* 12288 + 4096 * tanh((2 * v - 12288) / 4096) for v = LOUD_KNEE + 64 * i */
+/* 12288 + 4096 * tanh((u - 12288) / 4096) for u = LOUD_KNEE + 128 * i */
 static const short loud_curve[162] = {
 	12288, 12416, 12544, 12671, 12797, 12923, 13047, 13170, 13291, 13411, 13528, 13643,
 	13756, 13866, 13974, 14079, 14181, 14280, 14376, 14469, 14560, 14647, 14731, 14812,
@@ -27,24 +29,21 @@ static const short loud_curve[162] = {
 	16383, 16383, 16383, 16383, 16383, 16383
 };
 
-/* Paula: a sample of -16384..16384 or a little more, to -16383..16383 */
-static long loud_paula(long v)
+/* a sample of -16384..16384 or a little more, to -32767..32767: twice what Paula gets */
+static long loud_x2(long v)
 {
-	long a = v < 0 ? -v : v, i, f;
+	long a = ((v < 0 ? -v : v) * LOUD_GAIN + 64) >> 7, i, f;   /* made louder, x 2 */
 
-	if (a <= LOUD_KNEE) return 2 * v;
-	a -= LOUD_KNEE;
-	i = a >> 6;
-	f = a & 63;
-	a = i >= 161 ? 16383 : loud_curve[i] + (((loud_curve[i + 1] - loud_curve[i]) * f + 32) >> 6);
+	if (a > 2 * LOUD_KNEE) {
+		a -= 2 * LOUD_KNEE;
+		i = a >> 8;
+		f = a & 255;
+		a = i >= 161 ? 32767 : 2 * loud_curve[i] + (((loud_curve[i + 1] - loud_curve[i]) * f + 64) >> 7);
+	}
 	return v < 0 ? -a : a;
 }
 
-/* AHI: 16 bits */
-static long loud_ahi(long v)
-{
-	v *= 2;
-	return v > 32767 ? 32767 : v < -32768 ? -32768 : v;
-}
+static long loud_ahi(long v) { return loud_x2(v); }
+static long loud_paula(long v) { return v < 0 ? -(loud_x2(-v) >> 1) : loud_x2(v) >> 1; }
 
 #endif
