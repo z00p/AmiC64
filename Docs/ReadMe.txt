@@ -1,4 +1,4 @@
-AmiC64 for Amiga 2.0 Preview 2 (1.1.2027)
+AmiC64 for Amiga 2.0 Preview 3 (1.1.2027)
 =========================================
 Commodore 64 emulator for AGA and RTG Amigas, built on VICE 3.10.
 VICE (c) the VICE team; Amiga version by z00p. GPL-2.0 (see COPYING).
@@ -195,6 +195,10 @@ Tapes
   A1200 that's two to five times a real datasette: Last Ninja 2 in about
   2 minutes rather than 6 and a half. Hold F9 to fast-forward by hand.
   Project > Rewind tape winds it back to the start.
+  Put a tape in while a game is running and PLAY is pressed for you when
+  you Continue. Some cartridges made from tape games still ask for the
+  tape: Turrican II does when you take its continue. Any .tap will do, and
+  the game carries on from the cartridge.
 
 Cartridges that save
   Some EasyFlash and GMod2 games save to the cartridge itself (high scores,
@@ -249,7 +253,9 @@ Sound
   of the C64. The difference from High is small. It needs Emu68 26 with its
   PowerPC turned on (the line dtoverlay=ppc in config.txt on the PiStorm's SD
   card) and about 23 MB more fast RAM. Without a PowerPC you can't pick it.
-  If the PowerPC stops answering, AmiC64 carries on with High.
+  With the PowerPC turned on, High runs there by itself too, if there's
+  64 MB of fast RAM free. It sounds the same, and the 68k has less to do.
+  If the PowerPC stops answering, AmiC64 carries on with High on the 68k.
   SID chip: 6581 (the C64's, which most games were written for) or 8580 (the
   C64C's). Paula 14-bit uses all four Paula channels for much less hiss.
   Sound tone: Bright, Soft or Warm (like an A1200's filter). Louder
@@ -314,6 +320,14 @@ Licence
   GPL-2.0, as VICE (see COPYING). The source is on GitHub (z00p/AmiC64).
 
 History
+  2.0 Preview 3 (1.1.2027)
+                         High, the normal SID quality, runs on Emu68's
+                         PowerPC by itself when it can. It sounds the same
+                         and leaves the 68k less to do. RTG: the picture is
+                         timed to the screen again with VideoCore.card 2.0
+                         (1.4 and the first two Previews could tear with
+                         it). A tape put in while a game runs gets PLAY
+                         pressed.
   2.0 Preview 2 (1.1.2027)
                          Drive sound (Sound menu): hear the 1541's motor and
                          head while the true 1541 works. It's off until you

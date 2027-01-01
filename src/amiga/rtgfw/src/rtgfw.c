@@ -745,6 +745,7 @@ static struct {
 	ULONG pan_back_max, pan_held, pair_max, pair_long, wait_n; u64 wait_sum, wait_max;   /* rtg17: pan back (us), back pans that waited for a blank, whole pair (us), pairs over 5 ms, present->write */
 	ULONG mirrors;   /* rtg17: page 1 refreshed (vt_mirror) */
 	int rescued;               /* vt_rescue: readings held up, left out of the calibration */
+	int every_pan;             /* 1 Jan 2027: the driver waits on every pan (vt_calibrate) */
 	int pan_off, calib_tries;   /* rtg17: the anchor pan's RyOffset (0: the same place), calibrations tried */
 	int pres_pending;   /* rtg17: a frame (not only a palette change) waits to be written */
 	u64 t_run; ULONG held_at[8];   /* rtg17: the end of the calibration; when (ms after it) pans back waited (the first 8) */
@@ -1324,13 +1325,18 @@ static u64 vt_pan_flip(void)
 	struct Task *me = FindTask(NULL);
 	BYTE p0 = me->tc_Node.ln_Pri;
 	ULONG u0 = V.unsticks;
-	if (rtg_x_pan_lowpri) { V.pan_pri = p0; V.pan_low_t = t1; SetTaskPri(me, V.owner->tc_Node.ln_Pri - 1); }
+	/* 1 Jan 2027: not with a driver that waits on every pan (VideoCore.card 2.0). It sleeps until its refresh
+	 * interrupt, so there is no spin to keep out of the caller's way, and below the caller this task got the CPU
+	 * back only when the caller next waited: on the A1200 half the anchors read 6-8 ms late and moved the phase,
+	 * and the first calibration failed every time. Alone, the pans return within 10 us of the blank. */
+	int low = rtg_x_pan_lowpri && !V.every_pan;
+	if (low) { V.pan_pri = p0; V.pan_low_t = t1; SetTaskPri(me, V.owner->tc_Node.ln_Pri - 1); }
 	if (fb) Forbid();
 	vp->RasInfo->RyOffset = (WORD)(V.front ? 0 : V.pan_off);
 	ScrollVPort(vp);
 	t = eclock();
 	if (fb) Permit();
-	if (rtg_x_pan_lowpri) { SetTaskPri(me, p0); V.pan_low_t = 0; }   /* in this order: the caller may raise it until the mark goes */
+	if (low) { SetTaskPri(me, p0); V.pan_low_t = 0; }   /* in this order: the caller may raise it until the mark goes */
 	V.pan_raised = (V.unsticks != u0);   /* from Arnold 2.4 a855f3e (17 Dec 2026): raised by the caller, so t is when this task got the CPU back, not the blank */
 	V.front ^= 1;
 	V.flips++;
@@ -1413,16 +1419,20 @@ static int vt_rescue(const u64 *a)
 /* 9 anchors, each 2 ms after the last blank (so the next pan waits for the next
  * one), after one to settle. The steps must all be whole multiples (1-3) of the
  * shortest, within 400 us: a pan may miss a blank while the board is busy (seen
- * on the first 8-bit screen, 27 Oct 2026). 1 if they agree. */
-static int vt_calibrate(void)
+ * on the first 8-bit screen, 27 Oct 2026). 1 if they agree.
+ * flip 1 (1 Jan 2027, from rtg-framework abe36f3, Emu68's VideoCore.card 2.0): by single pans, page about. With
+ * that driver's refresh interrupt on, every pan waits for a refresh of its own, the pan back too: the pairs came
+ * out two refreshes apart (33.3 ms at 60 Hz) and the timing was given up. Ten flips end on page 0. */
+static int vt_calibrate(int flip)
 {
 	u64 a[9];
 	ULONG d[8], dmin = ~0ul, k, K = 0;
 	int i, n = 0;
-	vt_pan_pair();
+	V.pan_held = 0;
+	if (flip) vt_pan_flip(); else vt_pan_pair();
 	vt_wait_until(eclock() + us_ticks(2000));
 	for (i = 0; i < 9; i++) {
-		a[i] = vt_pan_pair();
+		a[i] = flip ? vt_pan_flip() : vt_pan_pair();
 		if (i < 8) vt_wait_until(a[i] + us_ticks(2000));
 	}
 	for (i = 0; i < 8; i++) {
@@ -1585,6 +1595,9 @@ static int vt_mirror(void)
 	return done;
 }
 
+#ifdef RTGFW_PANSWEEP
+static ULONG sweep[64][2];
+#endif
 static void vt_entry(void)
 {
 	BYTE go = AllocSignal(-1);
@@ -1601,13 +1614,34 @@ static void vt_entry(void)
 	}
 	V.go_mask = 1UL << go;
 	V.calib_tries = 1; V.anchor_iv = 1; V.backoffs = 0;
-	V.ok = vt_calibrate();
-	if (!V.ok) { V.calib_tries++; V.ok = vt_calibrate(); }   /* one held-up reading (rtg17: 253 us seen) fails a calibration */
+	V.ok = vt_calibrate(0);
+	V.every_pan = V.pan_off && V.pan_held >= 8;   /* (of 10 pairs) the pan back waited too: the driver waits on every pan */
+	if (V.every_pan) {
+		int i;
+		V.rescued = 0;
+		for (i = V.ok = 0; i < 4 && !V.ok; i++) { V.calib_tries++; V.ok = vt_calibrate(1); }
+		V.anchor_iv = 1; V.backoffs = 0; V.flips = 0; V.pan_raised = 0; rtg_x_pan_long = 0;   /* the calibration's pans are not anchors */
+	}
+	else if (!V.ok) { V.calib_tries++; V.ok = vt_calibrate(0); }   /* one held-up reading (rtg17: 253 us seen) fails a calibration */
 	if (!V.ok && V.pan_off == 0) {   /* no steady blank from a pan to the same place: page pans */
 		V.pan_off = R.scr_h;
-		V.calib_tries++; V.ok = vt_calibrate();
-		if (!V.ok) { V.calib_tries++; V.ok = vt_calibrate(); }
+		V.calib_tries++; V.ok = vt_calibrate(0);
+		if (!V.ok) { V.calib_tries++; V.ok = vt_calibrate(0); }
 	}
+#ifdef RTGFW_PANSWEEP
+	if (V.ok) {   /* diagnostic (1 Jan 2027): single pans started at 32 places in the refresh, up and then down: how long each takes, and where it returns */
+		int i, k;
+		for (i = 0; i < 64; i++) {
+			u64 s, e, b;
+			k = i < 32 ? i : 63 - i;
+			b = vt_next_blank(eclock() + us_ticks(3000));
+			vt_wait_until(b + (u64)k * (V.per_fx >> 16) / 32);
+			s = eclock(); e = vt_pan_flip();
+			sweep[i][0] = ticks_us(s - b); sweep[i][1] = ticks_us(e - s);
+		}
+		V.anchor_iv = 1; V.backoffs = 0; V.flips = 0; V.pan_raised = 0; rtg_x_pan_long = 0;
+	}
+#endif
 #ifdef RTGFW_ISSUE1
 	/* issue #1 test (PANSTUCK=1): a failed calibration leaves the display on page 1 (the surround pen), as a
 	 * pan back that the driver dropped or deferred would; the direct writes then go to page 0, unseen */
@@ -1678,10 +1712,12 @@ static int vt_start(void)
 	if (!V.stage || !V.pend) { vt_free(); return 0; }
 	memset(V.stage, R.border_pen, (long)R.vis_w * R.vis_h);
 	{
-		/* page 1 in the border pen: it is never meant to be seen */
+		/* both pages in the border pen: page 1 is never meant to be seen, and the calibration flips between them.
+		 * (Page 0 was left as the screen opened, grey: with a driver that waits on every pan each page is on show for
+		 * a refresh at a time, half a second of flicker at every open. Seen on an A1200, 1 Jan 2027.) */
 		UBYTE *addr; LONG bpr;
 		APTR h = lock_bm(R.scr->RastPort.BitMap, &addr, &bpr);
-		if (h) { fill_rect(addr + (long)R.scr_h * bpr, bpr, 0, 0, R.scr_w, R.scr_h, surround_value(0)); unlock_bm(R.scr->RastPort.BitMap, h); }
+		if (h) { fill_rect(addr, bpr, 0, 0, R.scr_w, 2 * R.scr_h, surround_value(0)); unlock_bm(R.scr->RastPort.BitMap, h); }
 	}
 	if ((V.ack_bit = AllocSignal(-1)) < 0) { vt_free(); return 0; }
 	t = (struct Task *)AllocMem(sizeof(struct Task), MEMF_PUBLIC | MEMF_CLEAR);
@@ -1711,12 +1747,17 @@ static int vt_start(void)
 		FreeMem(t, sizeof(struct Task)); FreeMem(V.stack, VT_STACK);
 		V.task = NULL; V.stack = NULL; V.go_mask = 0;
 		FreeSignal(V.ack_bit); V.ack_bit = -1;
-		logf_(0, "rtgfw: vblank timing: no steady refresh from the pans (steps%s us), plain direct writes", V.calib);
+		logf_(0, "rtgfw: vblank timing: no steady refresh from the pans (steps%s us; %s), plain direct writes", V.calib,
+		      V.every_pan ? "single page flips, the driver waits on every pan" : "pans there and back");
 		vt_free();
 		return 0;
 	}
 	V.st.pri = pri;
 	logf_(1, "rtgfw: vblank timing: refresh %lu us (steps%s%s), task pri %d", (unsigned long)V.st.period_us, V.calib, V.rescued ? "; held-up readings left out" : "", pri);
+	if (V.every_pan) logf_(1, "rtgfw: vblank timing: the driver waits on every pan, timed by single page flips");
+#ifdef RTGFW_PANSWEEP
+	{ int i; for (i = 0; i < 64; i++) logf_(1, "rtgfw: sweep: started %lu us after the blank, took %lu us", (unsigned long)sweep[i][0], (unsigned long)sweep[i][1]); }
+#endif
 	return 1;
 }
 
@@ -1736,7 +1777,7 @@ static void vt_stop(void)
 	      (unsigned long)V.st.anchors, (unsigned long)V.st.anchor_fails, (unsigned long)V.st.anchor_err_max, (unsigned long)V.st.period_us);
 	logf_(1, "rtgfw: anchor pans: back max %lu us, %lu waited for a blank (page 1 shown), pairs max %lu us, %lu over 5 ms, Forbid %d, offset %d, %d calibs, %lu mirrored",
 	      (unsigned long)V.pan_back_max, (unsigned long)V.pan_held, (unsigned long)V.pair_max, (unsigned long)V.pair_long, rtg_x_pan_forbid, V.pan_off, V.calib_tries, (unsigned long)V.mirrors);
-	logf_(1, "rtgfw: anchor pans below the caller's priority %d, %lu over 5 ms, %lu interval doublings (now %d s)", rtg_x_pan_lowpri, (unsigned long)V.pair_long, (unsigned long)V.backoffs, V.anchor_iv);
+	if (!V.every_pan) logf_(1, "rtgfw: anchor pans below the caller's priority %d, %lu over 5 ms, %lu interval doublings (now %d s)", rtg_x_pan_lowpri, (unsigned long)V.pair_long, (unsigned long)V.backoffs, V.anchor_iv);
 	logf_(1, "rtgfw: anchors %s: %lu flips, %lu put off a write, page %d shown at the end",
 	      V.pan_off && rtg_x_pan_flip ? "flip the pages (one pan)" : "pan there and back", (unsigned long)V.flips, (unsigned long)V.flip_skips, V.front);
 #ifndef NO_RTGDIAG

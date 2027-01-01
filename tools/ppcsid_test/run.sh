@@ -12,5 +12,6 @@ g++ -O2 -w -DNDEBUG -DVERSION='"x"' -I$H -I$C -I$R -I$V -o ref $H/ref.cc $R/{dac
 one() { ./ref $L/$1.sid $2 $3 $FR $1.$2.$3.ref 2>/dev/null; qemu-ppc-static ./host sid.ppc $T/resid_tables.raw $L/$1.sid $2 $3 $FR $1.$2.$3.ppc 2> $1.$2.$3.log
   if cmp -s $1.$2.$3.ref $1.$2.$3.ppc && [ -s $1.$2.$3.ref ]; then echo "same      $1 model $2 method $3, $(stat -c %s $1.$2.$3.ref) bytes; $(grep writes $1.$2.$3.log | sed 's/.*: //'), $(grep -o 'reads.*' $1.$2.$3.log)"; else echo "DIFFERENT $1 model $2 method $3: $(cmp $1.$2.$3.ref $1.$2.$3.ppc 2>&1)"; tail -3 $1.$2.$3.log; fi; }
 export -f one; export L FR T
-printf '%s\n' "Commando_hq6581 0 1" "ikplus_js 0 1" "skate_js 0 1" "briley_js 1 1" "ikplus_js 2 1" "ikplus_js 0 2" "briley_js 1 2" "Flimbos_Quest_hq6581 0 1" | xargs -P 3 -I{} bash -c 'one {}'
+printf '%s\n' "Commando_hq6581 0 1" "ikplus_js 0 1" "skate_js 0 1" "briley_js 1 1" "ikplus_js 2 1" "ikplus_js 0 2" "briley_js 1 2" "Flimbos_Quest_hq6581 0 1" \
+ "Commando_hq6581 0 3" "ikplus_js 0 3" "skate_js 0 3" "briley_js 1 3" "ikplus_js 2 3" "Flimbos_Quest_hq6581 0 3" "Arkanoid_hq8580 1 3" | xargs -P 3 -I{} bash -c 'one {}'
 qemu-ppc-static ./host sid.ppc $T/resid_tables.raw x 0 1 1 /dev/null stall 2>&1 | tail -3

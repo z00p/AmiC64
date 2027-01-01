@@ -80,12 +80,16 @@ static const char *const sidq_words[4] = { "high", "fast", "fastsid", "exact" };
 #ifdef AMIC64_PPC
 extern void amic64_ppc_hook(void);
 extern int amic64_ppc_there(void);
+extern int amic64_ppc_room(void);
 int Sys_ExactSid(void) { return amic64_ppc_there(); }
+int Sys_HighPpc(void) { return amic64_ppc_there() && amic64_ppc_room(); }
 #else
 int Sys_ExactSid(void) { return 0; }
+int Sys_HighPpc(void) { return 0; }
 #endif
-/* resid2x_engine.c's mode for a SID quality; exact without a PPC is high */
-static int sid2x_of(int q) { return q == 0 ? 4 : q == 3 ? Sys_ExactSid() ? 5 : 4 : 0; }
+/* resid2x_engine.c's mode for a SID quality; exact without a PPC is high, and high goes to the PPC where there is one (7, ppcsid_engine.c:
+   the same samples, about 1.3 ms a frame less for the 68k in IK+) */
+static int sid2x_of(int q) { int high = Sys_HighPpc() ? 7 : 4; return q == 0 ? high : q == 3 ? Sys_ExactSid() ? 5 : high : 0; }
 static const char *const palette_words[4] = { "vice", "colodore", "pepto", "frodo" };
 static const char *const agapos_words[3] = { "widest", "right", "centred" };
 
@@ -642,8 +646,10 @@ static void apply_media(int start)
             if (want[0]) file_system_attach_disk(8, 0, want); else file_system_detach_disk(8, 0);
         } else {
             if (want[0]) tape_image_attach(1, want); else tape_image_detach(1);
-            if (want[0] && applied[3][0] && m->disk_tape && !start) {
-                datasette_control(0, DATASETTE_CONTROL_START);   /* the tape's other side (the menu's list): PLAY */
+            if (want[0] && started && !start) {
+                datasette_control(0, DATASETTE_CONTROL_START);   /* put in while a game runs: PLAY (its other side, or a cartridge
+                                                                    made from a tape that waits for it, as Turrican II at game over) */
+                Sys_Log("media: PLAY pressed on the tape");
             }
         }
         Sys_Log("media: %s %s", k == 1 ? "disk" : "tape", want[0] ? want : "(ejected)");

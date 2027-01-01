@@ -75,6 +75,7 @@ enum { SYS_SND_OK, SYS_SND_NODEV, SYS_SND_MODE, SYS_SND_STOPPED, SYS_SND_SLOW };
 extern int  Sys_AudioWhy;                    /* why Paula plays although AHI was asked for (SYS_SND_*) */
 extern char Sys_AudioAhiName[48];            /* the mode AHI plays in, after an open that went to AHI */
 int  Sys_ExactSid(void);                     /* there is an Emu68 PPC for the exact SID */
+int  Sys_HighPpc(void);                      /* High runs on that PPC too (enough fast RAM for it) */
 int  Sys_AhiAllowed(void);                   /* AHI can run here: a 68040 or 68060 */
 int  Sys_AhiModeName(unsigned long id, char *buf, int len);   /* 1 the mode exists (its name in buf), 0 gone, -1 no ahi.device */
 int  Sys_AhiModePick(void *win, void *screen, unsigned long *id);   /* AHI's mode requester: 1 picked, 0 cancelled, -1 no ahi.device */

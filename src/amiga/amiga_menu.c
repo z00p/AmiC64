@@ -1122,7 +1122,7 @@ static int open_menu(struct SysMenu *m)
 #ifdef AMIC64_TESTNAME   /* a test build says which one it is (cmake -DAMIC64_TESTNAME=name) */
 	sprintf(wintitle, "AmiC64 2.0 test build " AMIC64_TESTNAME " - VICE 3.10 - built %.17s", Sys_Built);
 #else
-	sprintf(wintitle, "AmiC64 2.0 Preview 2 - core: VICE 3.10 - built %.11s", Sys_Built);
+	sprintf(wintitle, "AmiC64 2.0 Preview 3 - core: VICE 3.10 - built %.11s", Sys_Built);
 #endif
 	}
 #ifndef NO_BIGMENU
@@ -1371,7 +1371,7 @@ static void sidq_status(struct SysMenu *m)
 	static const char *const t[4] = { "SID: high quality (reSID at twice the rate). The default.",
 		"SID: fast reSID. A little rougher, a little lighter.", "SID: FastSID. The lightest, least like a real SID.",
 		"SID: exact, every cycle of it, on the PowerPC while the 68k runs the C64." };
-	status(t[sidq_of(m)]);
+	status(sidq_of(m) == 0 && Sys_HighPpc() ? "SID: high quality (reSID at twice the rate), on the PowerPC. The default." : t[sidq_of(m)]);
 	menus_dirty = 1;
 }
 

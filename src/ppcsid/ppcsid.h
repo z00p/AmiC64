@@ -15,7 +15,7 @@
 typedef unsigned int u32;
 
 enum {
-    EV_RUN = 1,     /* only the cycles */
+    EV_RUN = 1,     /* only the cycles; + 1: the end of a frame */
     EV_WRITE,       /* reg << 8 | value */
     EV_READ,        /* reg; the answer in reply */
     EV_RESET,
@@ -34,7 +34,7 @@ struct ps_init {
     int bias_mv;
     u32 clock_hz, speed;    /* speed: the output rate */
     u32 passband, gain;     /* per cent */
-    u32 method;             /* 1 interpolate at twice the rate, then 2:1; 2 resample to the output rate */
+    u32 method;             /* Exact: 1 interpolate at twice the rate, then 2:1; 2 resample to the output rate. 3: High, as the 68k makes it */
     u32 regs[32];
 };
 

@@ -1,7 +1,9 @@
 /* AmiC64's exact SID: the PowerPC's side, a program with no library under it. RunPPC calls ppc_start, which works through the
  * 68k's events (ppcsid.h) until EV_QUIT. Everything it needs, memory and a few C functions, is here. GPL-2.0-or-later, as reSID. */
 #include <stddef.h>
+#define protected public        /* sample_offset and cycles_per_sample, for ahead() */
 #include "sid.h"
+#undef protected
 #include "ppcsid.h"
 #include "ps_state.h"
 using namespace reSID;
@@ -75,27 +77,50 @@ static inline u32 lwarx(volatile u32 *p) { u32 v; __asm__ volatile("lwarx %0,0,%
 /* From reSID's samples to Paula's, 27 taps, symmetrical, scaled to 4096. Both make up for Paula holding each sample (up to 10 kHz)
  * with the same gentle fall as resid2x_engine.c's eq27, so Exact and High have the same tone. From tools/sid/fir27.py's fit
  * without the averaging term: half[0] for twice the output rate, which also takes out what is above 12.3 kHz; half[1] for reSID's own
- * resampler, already at the output rate. */
+ * resampler, already at the output rate. half[2] is High's own, eq27. */
 #define NT 27
-static const short half[2][NT / 2 + 1] = {
+static const short half[3][NT / 2 + 1] = {
     { 44, 11, -83, -16, 127, 18, -198, -31, 308, 54, -540, -157, 1371, 2283 },
-    { 1, -2, 2, -3, 3, -3, 2, 0, -4, 12, -31, 81, -280, 4537 }
+    { 1, -2, 2, -3, 3, -3, 2, 0, -4, 12, -31, 81, -280, 4537 },
+    { 49, 12, -92, -19, 140, 22, -219, -40, 339, 72, -588, -214, 1400, 2372 }
 };
 static SID *sid;
 static const short *taps;
 static int step;                /* reSID's samples for one of Paula's */
 static short w[1024];           /* reSID's samples not used up yet, the filter's past first */
 static int wn;
+static int high;                /* method 3 */
+static cycle_count owed;        /* High: cycles not run yet */
 
-static void run(struct ps_shared *m, u32 cycles)
+/* High: reSID's fast way goes a sample at a time, and where a stretch ends in the middle of one the result depends on it. The 68k
+ * only ends a stretch where a game touches the SID and at the end of a frame. So what comes in between is done up to the last whole
+ * sample and the rest is owed until then: the same steps as on the 68k, the same samples. How many are whole (SID::clock_fast's sums): */
+static int ahead(void)
 {
-    cycle_count dt = (cycle_count)cycles;
+    cycle_count so = sid->sample_offset, d = owed, t;
+    int n = 0;
 
+    for (;; n++) {
+        cycle_count next = so + sid->cycles_per_sample + (1 << (SID::FIXP_SHIFT - 1));
+        if ((t = next >> SID::FIXP_SHIFT) >= d) return n;
+        d -= t;
+        so = (next & SID::FIXP_MASK) - (1 << (SID::FIXP_SHIFT - 1));
+    }
+}
+
+static void run(struct ps_shared *m, cycle_count &dt, int whole)
+{
     while (dt > 0) {
         u32 h = m->out_head;
-        int i = 0;
+        int i = 0, room = (int)(sizeof w / sizeof w[0]) - wn, n;
 
-        wn += sid->clock(dt, w + wn, (int)(sizeof w / sizeof w[0]) - wn, 1);
+        if (whole >= 0) {
+            if (whole == 0) return;
+            if (room > whole) room = whole;
+        }
+        n = sid->clock(dt, w + wn, room, 1);
+        wn += n;
+        if (whole >= 0) whole -= n;
         for (; i + NT <= wn; i += step) {
             const short *a = w + i, *b = a + NT - 1, *t = taps;
             int acc = 1 << 11, k;
@@ -114,9 +139,12 @@ static void run(struct ps_shared *m, u32 cycles)
 /* as VICE's resid_open and resid_init (sid/resid.cc) */
 static u32 init(const struct ps_init *p)
 {
-    int i, twice = p->method == 1;
+    int i, twice = p->method != 2;
     double rate = (double)(p->speed << twice);
 
+    high = p->method == 3;
+    amic64_sid_box = high;
+    owed = 0;
     heap_at = 0;
     memset(heap, 0, sizeof(SID) + 64);
     sid = new SID;
@@ -128,9 +156,9 @@ static u32 init(const struct ps_init *p)
     sid->enable_filter(p->filters != 0);
     sid->adjust_filter_bias(p->bias_mv / 1000.0);
     sid->enable_external_filter(p->filters != 0);
-    if (!sid->set_sampling_parameters(p->clock_hz, twice ? SAMPLE_INTERPOLATE : SAMPLE_RESAMPLE, rate, rate * p->passband / 200.0, p->gain / 100.0)) return 0;
+    if (!sid->set_sampling_parameters(p->clock_hz, high ? SAMPLE_FAST : twice ? SAMPLE_INTERPOLATE : SAMPLE_RESAMPLE, rate, rate * p->passband / 200.0, p->gain / 100.0)) return 0;
     sid->enable_raw_debug_output(p->raw != 0);
-    taps = half[!twice];
+    taps = half[p->method - 1];
     step = twice ? 2 : 1;
     memset(w, 0, sizeof w);
     wn = NT - 2;
@@ -187,7 +215,9 @@ extern "C" int ppc_serve(void)
         op = what >> 24;
         if (op == EV_INIT) m->ok = init(&m->init);
         else if (sid && m->ok) {
-            if (cycles) run(m, cycles);
+            owed += (cycle_count)cycles;
+            if (!high || op != EV_RUN || (what & 1)) run(m, owed, -1);
+            else run(m, owed, ahead());
             switch (op) {
             case EV_WRITE: sid->write((what >> 8) & 0xff, what & 0xff); break;
             case EV_READ: m->reply = sid->read((what >> 8) & 0xff); break;

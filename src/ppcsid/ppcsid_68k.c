@@ -140,6 +140,15 @@ int amic64_ppc_there(void)
     return there && !dead;
 }
 
+int amic64_ppc_room(void)                   /* High goes to the PPC unasked, so only where its 23 MB are easily spared */
+{
+#ifdef PPCSID_HOST
+    return 1;
+#else
+    return m != NULL || AvailMem(MEMF_FAST) >= 64UL << 20;
+#endif
+}
+
 static int drained(unsigned long ms)        /* wait until the PPC has done all there is */
 {
     unsigned long n = 0, t0 = 0;
@@ -200,7 +209,7 @@ int ppcsid_run(u32 cycles, short *buf, int room, int step, int frame_end)
     u32 at;
     int n, i;
 
-    if (cycles && !post(EV_RUN << 24, cycles)) return -1;
+    if ((cycles || frame_end) && !post(EV_RUN << 24 | (frame_end ? 1 : 0), cycles)) return -1;
     if (!frame_end) return 0;
     t0 = TICKS();
     if (!drained(1000)) return -1;

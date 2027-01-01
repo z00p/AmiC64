@@ -52,6 +52,8 @@ Screenshots from VICE's x64, the core AmiC64 runs. Games are their makers' own; 
 
 Emu68 26 can run PowerPC code on a second core of the Pi while the 68k carries on with its own work. AmiC64 uses it
 for a new SID quality, **Exact (PowerPC)**: reSID worked out one cycle at a time, which is far too much for the 68k.
+**High**, the normal quality, runs there by itself too when there's a PowerPC and enough fast RAM. It sounds the same and
+leaves the 68k less to do.
 
 It may be handy as an example if you'd like to try the same in a program of yours. The 68k runs the C64 and
 posts each write to the SID, with its time, into a list in memory. The PowerPC runs the SID up to each one and puts the samples
