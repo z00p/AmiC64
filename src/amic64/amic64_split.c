@@ -126,6 +126,11 @@ tick_t_ __wrap_tick_now(void)
    the sound starts a fraction of a sample later, which moves reSID's sample grid, nothing worse.
    AMIC64_FLUSHN=n: every n-th line-hook flush through (1: as before). */
 int amic64_flush_host;
+#ifdef AMIC64_PPC
+extern int amic64_ppc_on;   /* the SID is on the PPC: every 16 lines it gets its cycles, so it works along with the 68k */
+#else
+#define amic64_ppc_on 0
+#endif
 static int flush_n = -1, flush_k, flush_last = 1;
 
 int __wrap_sound_flush(void)
@@ -135,7 +140,7 @@ int __wrap_sound_flush(void)
 
         flush_n = e != NULL && atoi(e) > 0 ? atoi(e) : 0;
     }
-    if (!amic64_flush_host && (flush_n == 0 || (++flush_k % flush_n) != 0)) {
+    if (!amic64_flush_host && !amic64_ppc_on && (flush_n == 0 || (++flush_k % flush_n) != 0)) {
         return flush_last;
     }
     if (split_wanted > 0 && (++sf_calls & 3) == 0) {

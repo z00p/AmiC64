@@ -153,6 +153,12 @@ static void amic64_close(void)
             Sys_Log("speed: long frame %ld: %lu us", busy_long_f[i], busy_long_us[i]);
         }
     }
+#ifdef AMIC64_PPC
+    {
+        extern void ppcsid_log(void);
+        ppcsid_log();
+    }
+#endif
     if (aud_underruns || aud_overflows) {
         Sys_Log("sound: %lu short blocks, %lu overflows", aud_underruns, aud_overflows);
     }

@@ -65,7 +65,7 @@ enum { M_NONE, M_LOADCART, M_LOADA, M_LOADB, M_EJECTALL, M_KEYS, M_SHOT, M_SAVE,
 #endif
        M_DRV0, M_DRV1, M_DRV2,   /* AmiC64: Drive 8 virtual / true 1541 / automatic */
        M_VIDAUTO, M_VIDPAL, M_VIDNTSC, M_TALL, M_WIDE, M_DISKWRITE, M_MODEL0, M_MODEL1, M_MODEL2, M_MODEL3,
-       M_SIDQ0, M_SIDQ1, M_SIDQ2, M_CHIP0, M_CHIP1, M_P14, M_SWAP, M_LOADPRG,   /* AmiC64: SID quality, SID chip, 14-bit, ports */
+       M_SIDQ0, M_SIDQ1, M_SIDQ2, M_SIDQ3, M_CHIP0, M_CHIP1, M_P14, M_SWAP, M_LOADPRG,   /* AmiC64: SID quality, SID chip, 14-bit, ports */
        M_LOADTAPE, M_REWIND, M_FASTTAPE, M_FASTLOAD, M_TAPESOUND, M_KEYEDIT, M_KEYMAPSUB, M_RTG,
        M_SCAN0, M_SCAN1, M_SCAN2, M_SCAN3, M_SCAN4, M_SCAN5, M_SCAN6,
        M_SSAVE1, M_SSAVE2, M_SSAVE3, M_SSAVE4, M_SLOAD1, M_SLOAD2, M_SLOAD3, M_SLOAD4,   /* save states (1.4) */
@@ -147,7 +147,7 @@ static STRPTR speed_labels[] = { (STRPTR)"Automatic", (STRPTR)"Virtual (fast)", 
 /* the setting (0 virtual, 1 true 1541, 2 automatic) and the gadget, which has Automatic first */
 static int drive_ix(const struct SysMenu *m) { return m->truedrive == 2 ? 0 : m->truedrive ? 2 : 1; }
 static int drive_of_ix(int ix) { return ix == 0 ? 2 : ix == 2 ? 1 : 0; }
-static STRPTR sidq_labels[] = { (STRPTR)"High (reSID 2x)", (STRPTR)"Fast (reSID)", (STRPTR)"FastSID", NULL };
+static STRPTR sidq_labels[] = { (STRPTR)"High (reSID 2x)", (STRPTR)"Fast (reSID)", (STRPTR)"FastSID", (STRPTR)"Exact (PowerPC)", NULL };   /* sidq_list: the last only where there is one */
 static STRPTR chip_labels[] = { (STRPTR)"6581 (C64)", (STRPTR)"8580 (C64C)", NULL };
 #ifndef NO_BIGMENU
 /* the big menu's groups: the pull-downs' choices in their order (each does what its menu item does) */
@@ -228,6 +228,7 @@ static struct NewMenu nm[] = {
 	{ NM_SUB, (STRPTR)"High (reSID at 2x)", NULL, CHECKIT, X(0), (APTR)M_SIDQ0 },
 	{ NM_SUB, (STRPTR)"Fast (reSID)", NULL, CHECKIT, X(1), (APTR)M_SIDQ1 },
 	{ NM_SUB, (STRPTR)"FastSID (lightest)", NULL, CHECKIT, X(2), (APTR)M_SIDQ2 },
+	{ NM_SUB, (STRPTR)"Exact (needs Emu68's PowerPC)", NULL, CHECKIT, X(3), (APTR)M_SIDQ3 },
 	{ NM_ITEM, (STRPTR)"SID chip", NULL, 0, 0, NULL },
 	{ NM_SUB, (STRPTR)"6581 (C64)", NULL, CHECKIT, X(0), (APTR)M_CHIP0 },
 	{ NM_SUB, (STRPTR)"8580 (C64C)", NULL, CHECKIT, X(1), (APTR)M_CHIP1 },
@@ -496,7 +497,8 @@ static void logo(int x, int y)
 static int skip_index(int v) { int i; for (i = 4; i > 0; i--) if (v >= skip_values[i]) return i; return 0; }
 static int refresh_index(int v) { return v > 1 ? (v > 4 ? 3 : v - 1) : 0; }
 static int model_of(struct SysMenu *m) { return m->model >= 0 && m->model < SYS_MODELS ? m->model : 0; }
-static int sidq_of(struct SysMenu *m) { return m->sidq >= 0 && m->sidq <= 2 ? m->sidq : 0; }
+static int sidq_of(struct SysMenu *m) { return m->sidq == 3 && Sys_ExactSid() ? 3 : m->sidq >= 0 && m->sidq <= 2 ? m->sidq : 0; }
+static STRPTR *sidq_list(void) { if (!Sys_ExactSid()) sidq_labels[3] = NULL; return sidq_labels; }
 static int video_of(struct SysMenu *m) { return m->video >= 0 && m->video <= 2 ? m->video : 0; }
 
 /* the one-line summary of the settings that live in the pull-downs (padded
@@ -526,7 +528,7 @@ static void draw_settings(struct SysMenu *m)
 	}
 #endif
 	{
-		static const char *const sq[3] = { "High", "Fast", "FastSID" };
+		static const char *const sq[4] = { "High", "Fast", "FastSID", "Exact" };
 		const char *snd = !m->sound ? "off" : (m->ahiout && Sys_AhiAllowed() && !m->ahifail ? "AHI" : m->paula14 ? "Paula 14" : "Paula 8");
 		const char *scrn = m->rtg ? scan_short[m->scan > 0 && m->scan < SYS_SCANS ? m->scan : 0] : "AGA";
 		(void)rf; (void)l; (void)mid; (void)comp;
@@ -736,7 +738,7 @@ static struct Gadget *big_gadgets(struct Gadget *g, struct NewGadget *ng, struct
 	r0 += big_rstep;   /* the rows below one lower */
 #endif
 	g = big_cycle(g, ng, BIG_RGX, 620, r0, G_SCAN, big_scan_labels, m->scan > 0 && m->scan < SYS_SCANS ? m->scan : 0);
-	g = big_cycle(g, ng, BIG_RGX, 620, r0 + big_rstep, G_SKIP, sidq_labels, sidq_of(m));
+	g = big_cycle(g, ng, BIG_RGX, 620, r0 + big_rstep, G_SKIP, sidq_list(), sidq_of(m));
 	g = big_cycle(g, ng, BIG_RGX, 620, r0 + 2 * big_rstep, G_REFRESH, chip_labels, m->sidchip ? 1 : 0);
 	g = big_cycle(g, ng, BIG_RGX, 620, c0, G_PAD, big_pad_labels, PAD_IX(m));
 #ifndef NO_PAD2
@@ -946,6 +948,7 @@ static int make_menus(struct SysMenu *m)
 	ahi_info(m);
 	for (i = 0; nmx[i].nm_Type != NM_END; i++) {
 		int id = (int)(ULONG)nmx[i].nm_UserData;
+		if (id == M_SIDQ3 && !Sys_ExactSid()) nmx[i].nm_Flags |= NM_ITEMDISABLED;
 		if (id == M_OUTAHI && !Sys_AhiAllowed()) nmx[i].nm_Flags |= NM_ITEMDISABLED;
 		if (id == M_AHIMODESUB && !(m->ahiout && Sys_AhiAllowed())) nmx[i].nm_Flags |= NM_ITEMDISABLED;
 		if (id == M_AHIINFO) { nmx[i].nm_Label = (STRPTR)ahi_info_text; nmx[i].nm_Flags |= NM_ITEMDISABLED; }
@@ -1113,9 +1116,9 @@ static int open_menu(struct SysMenu *m)
 	{
 	extern const char Sys_Built[];   /* this build, not this file: made by CMake at every build */
 #ifdef AMIC64_TESTNAME   /* a test build says which one it is (cmake -DAMIC64_TESTNAME=name) */
-	sprintf(wintitle, "AmiC64 1.4 test build " AMIC64_TESTNAME " - VICE 3.10 - built %.17s", Sys_Built);
+	sprintf(wintitle, "AmiC64 2.0 test build " AMIC64_TESTNAME " - VICE 3.10 - built %.17s", Sys_Built);
 #else
-	sprintf(wintitle, "AmiC64 1.4 for Amiga - core: VICE 3.10 - built %.11s", Sys_Built);
+	sprintf(wintitle, "AmiC64 2.0 Preview - core: VICE 3.10 - built %.11s", Sys_Built);
 #endif
 	}
 #ifndef NO_BIGMENU
@@ -1361,8 +1364,9 @@ static void drive_status(struct SysMenu *m)
 }
 static void sidq_status(struct SysMenu *m)
 {
-	static const char *const t[3] = { "SID: high quality (reSID at twice the rate). The default.",
-		"SID: fast reSID. A little rougher, a little lighter.", "SID: FastSID. The lightest, least like a real SID." };
+	static const char *const t[4] = { "SID: high quality (reSID at twice the rate). The default.",
+		"SID: fast reSID. A little rougher, a little lighter.", "SID: FastSID. The lightest, least like a real SID.",
+		"SID: exact, every cycle of it, on the PowerPC while the 68k runs the C64." };
 	status(t[sidq_of(m)]);
 	menus_dirty = 1;
 }
@@ -1489,7 +1493,7 @@ static int menu_pick(struct SysMenu *m, struct MenuItem *item)
 	case M_P2_0: case M_P2_1: case M_P2_2: case M_P2_3: pad2_set(m, id - M_P2_0); break;
 #endif
 	case M_DRV0: case M_DRV1: case M_DRV2: m->truedrive = id - M_DRV0; set_cycle(G_SPEED, drive_ix(m)); drive_status(m); break;
-	case M_SIDQ0: case M_SIDQ1: case M_SIDQ2: m->sidq = id - M_SIDQ0; set_cycle(G_SKIP, m->sidq); sidq_status(m); break;
+	case M_SIDQ0: case M_SIDQ1: case M_SIDQ2: case M_SIDQ3: m->sidq = id - M_SIDQ0; set_cycle(G_SKIP, m->sidq); sidq_status(m); break;
 	case M_CHIP0: case M_CHIP1: m->sidchip = id - M_CHIP0; set_cycle(G_REFRESH, m->sidchip);
 		status(m->sidchip ? "SID chip: 8580 (C64C). Cleaner; some later games were made for it." : "SID chip: 6581 (C64), the sound most games were written for.");
 		break;
@@ -1639,7 +1643,7 @@ int Sys_Menu(struct SysMenu *m)
 						menus_dirty = 0; refresh_menus(m); break;
 #endif
 					case G_SCAN: scan_set(m, code); refresh_menus(m); break;
-					case G_SKIP: m->sidq = code <= 2 ? code : 0; sidq_status(m); menus_dirty = 0; refresh_menus(m); break;
+					case G_SKIP: m->sidq = code <= 3 ? code : 0; sidq_status(m); menus_dirty = 0; refresh_menus(m); break;
 					case G_REFRESH: m->sidchip = code ? 1 : 0; status(m->sidchip ? "SID chip: 8580 (C64C)." : "SID chip: 6581 (C64)."); refresh_menus(m); break;
 					case G_JOY: {   /* Control: Joy keys */
 						static const char *const jt[4] = { "Joy keys off: the keyboard is the C64 keyboard.",

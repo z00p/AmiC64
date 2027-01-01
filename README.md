@@ -48,6 +48,23 @@ when a game needs one for its own fast loader or copy protection.
 
 Screenshots from VICE's x64, the core AmiC64 runs. Games are their makers' own; none come with AmiC64.
 
+## The PowerPC beside the 68k (2.0 Preview)
+
+Emu68 26 can run PowerPC code on a second core of the Pi while the 68k carries on with its own work. AmiC64 uses it
+for a new SID quality, **Exact (PowerPC)**: reSID worked out one cycle at a time, which is far too much for the 68k.
+
+It may be handy as an example if you'd like to try the same in a program of yours. The 68k runs the C64 and
+posts each write to the SID, with its time, into a list in memory. The PowerPC runs the SID up to each one and puts the samples
+in a second list. Neither waits for the other, except when a game reads the SID and at the end of a frame.
+No library calls are made while they work, and the PowerPC sleeps when it has nothing to do.
+
+- `src/ppcsid/ppcsid.h`: the shared memory, and the rules for using it from both sides.
+- `src/ppcsid/ppcsid_68k.c`: the 68k's side: finding Emu68's PowerPC, starting the program, and giving up on it cleanly.
+- `src/ppcsid/ppc_main.cc`: the PowerPC program, with no operating system calls and no C library.
+- `tools/ppcsid_test`: runs both sides on a PC under qemu and compares every sample with plain reSID.
+
+Without an Emu68 PowerPC, AmiC64 runs as before and everything stays on the 68k.
+
 ## Layout
 
 - `src/amic64`: the emulator's Amiga side (start-up, menu actions, display and sound hooks, save
@@ -84,7 +101,9 @@ You need:
 
 - the m68k-amigaos GCC toolchain (bebbo's amiga-gcc) with the NDK 3.2 headers, in `/opt/amiga`;
 - KVICE, commit `402ddcbdf0cecf36a1eded4ceb90a857ce4b2b41` (main), unchanged;
-- the zlib sources (1.3 or later).
+- the zlib sources (1.3 or later);
+- for Exact (PowerPC), a PowerPC GCC and Python 3 (`g++-powerpc-linux-gnu` and `python3` on Debian and Ubuntu). Without
+  that compiler, or with `-DAMIC64_PPC=OFF`, AmiC64 builds without it.
 
 ```sh
 mkdir /tmp/amic64-profile

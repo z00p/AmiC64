@@ -64,6 +64,18 @@ extern "C" const unsigned char amic64_resid_tables_z[];
 extern "C" const unsigned long amic64_resid_tables_zlen;
 #endif
 
+#ifdef AMIC64_PPC
+/* the exact SID on the PPC (src/ppcsid) copies the tables from here */
+extern "C" { extern struct amic64_rt_seg { void *p; unsigned long bytes; } amic64_rt_seg[]; extern int amic64_rt_nseg; }
+static void rt_note(const rt_walk *t)
+{
+    for (int i = 0; i < t->ns; i++) { amic64_rt_seg[i].p = t->s[i].p; amic64_rt_seg[i].bytes = t->s[i].n * 2 * rt_words(t->s[i].kind); }
+    amic64_rt_nseg = t->ns;
+}
+#else
+#define rt_note(t) ((void)0)
+#endif
+
 template <class MF> static bool amic64_resid_load(MF *mf, unsigned short *kvg, unsigned short *ids,
                                                   int *n_snake, int *n_param, int *nvgt)
 {
@@ -138,6 +150,7 @@ template <class MF> static bool amic64_resid_load(MF *mf, unsigned short *kvg, u
     }
     inflateEnd(&z);
     RT_TRACE("sid: filter tables unpacked");
+    rt_note(&t);
     return true;
 #endif
 }
@@ -147,6 +160,11 @@ template <class MF> static void amic64_resid_built(MF *mf, unsigned short *kvg, 
 {
     const char *path = getenv("AMIC64_RESIDDUMP");
     RT_TRACE("sid: filter tables worked out");
+    {
+        rt_walk n;
+        rt_begin(&n, mf, kvg, ids, n_snake, n_param, nvgt);
+        rt_note(&n);
+    }
     if (path && *path) {
         rt_walk t;
         unsigned long bytes;

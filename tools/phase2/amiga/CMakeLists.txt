@@ -352,6 +352,33 @@ set(AMIC64_TESTNAME "" CACHE STRING "A test build's name, shown in the menu's ti
 if(AMIC64_TESTNAME)
 	set_property(SOURCE ${AL}/amiga_menu.c APPEND PROPERTY COMPILE_DEFINITIONS AMIC64_TESTNAME="${AMIC64_TESTNAME}")
 endif()
+# The exact SID on Emu68's PowerPC (../../../src/ppcsid, 1 Jan 2027): reSID once more, as a PowerPC program inside AmiC64. Without a
+# PowerPC g++ (Debian/Ubuntu: g++-powerpc-linux-gnu) AmiC64 is built without it and the menu's Exact stays off.
+option(AMIC64_PPC "SID quality Exact, on Emu68's PowerPC" ON)
+set(PPCSID_DIR ${AMIC64_SRC_DIR}/ppcsid)
+find_program(PPC_GXX powerpc-linux-gnu-g++ NO_CMAKE_FIND_ROOT_PATH)
+if(AMIC64_PPC AND PPC_GXX)
+	if(AMIC64_SIDBOX)
+		set(PPC_RESID ${SIDBOX_DIR})
+	else()
+		set(PPC_RESID ${VICE_SRC}/resid)
+	endif()
+	set(PPC_BLOB ${CMAKE_BINARY_DIR}/ppcsid.bin)
+	file(GLOB PPC_DEPS ${PPCSID_DIR}/* ${PPCSID_DIR}/shadow/*)
+	list(FILTER PPC_DEPS EXCLUDE REGEX "shadow$")
+	set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${PPC_DEPS})
+	execute_process(COMMAND bash ${PPCSID_DIR}/build_ppc.sh ${CMAKE_BINARY_DIR}/cfg-resid ${PPC_RESID} ${RT_DIR} ${PPC_BLOB} ${CMAKE_BINARY_DIR}/ppcsid
+		RESULT_VARIABLE ppc_rc)
+	if(ppc_rc)
+		message(FATAL_ERROR "src/ppcsid/build_ppc.sh failed (-DAMIC64_PPC=OFF builds without the exact SID)")
+	endif()
+	target_sources(AmiC64 PRIVATE ${PPCSID_DIR}/ppcsid_68k.c ${PPCSID_DIR}/ppcsid_engine.c)
+	set_source_files_properties(${PPCSID_DIR}/ppcsid_68k.c PROPERTIES COMPILE_DEFINITIONS "PPCSID_BLOB=\"${PPC_BLOB}\"" OBJECT_DEPENDS ${PPC_BLOB})
+	target_include_directories(AmiC64 PRIVATE ${PPCSID_DIR})
+	target_compile_definitions(AmiC64 PRIVATE AMIC64_PPC=1)
+else()
+	message(STATUS "AmiC64 without the exact SID on the PPC")
+endif()
 target_compile_options(AmiC64 PRIVATE ${OPT} ${CPUOPT})
 target_link_options(AmiC64 PRIVATE ${CPUOPT} -Wl,--wrap=setvbuf -Wl,--wrap=sysfile_load -Wl,--wrap=fopen -Wl,--wrap=zfile_fopen -Wl,--wrap=zfile_fclose   # amic64_main.c
 	-Wl,--wrap=autostart_advance    # amic64_autostart.c

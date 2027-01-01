@@ -5,7 +5,7 @@
 struct SysMenu;
 extern struct SysMenu amic64_menu;           /* the settings and media (amiga_sys.h) */
 extern int amic64_onegame;                   /* ONEGAME: Help quits (Lupa) */
-extern int amic64_sid2x;                     /* resid2x_engine.c's mode: 2 high quality, 0 plain, -1 AMIC64_SID2X */
+extern int amic64_sid2x;                     /* 4 high quality, 0 plain (resid2x_engine.c), 5 exact on the PPC (src/ppcsid), -1 AMIC64_SID2X */
 
 int  amic64_ui_start(int argc, char **argv, char **av, int n, int *rc);   /* main: the start; -1 = quit with *rc */
 void amic64_ui_first_frame(void);            /* the first C64 frame: Power ON, or the menu first */

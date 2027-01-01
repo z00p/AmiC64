@@ -74,6 +74,7 @@ extern unsigned long Sys_AudioAhiMode;       /* the AHI audio mode ID; 0 = AHI_D
 enum { SYS_SND_OK, SYS_SND_NODEV, SYS_SND_MODE, SYS_SND_STOPPED, SYS_SND_SLOW };
 extern int  Sys_AudioWhy;                    /* why Paula plays although AHI was asked for (SYS_SND_*) */
 extern char Sys_AudioAhiName[48];            /* the mode AHI plays in, after an open that went to AHI */
+int  Sys_ExactSid(void);                     /* there is an Emu68 PPC for the exact SID */
 int  Sys_AhiAllowed(void);                   /* AHI can run here: a 68040 or 68060 */
 int  Sys_AhiModeName(unsigned long id, char *buf, int len);   /* 1 the mode exists (its name in buf), 0 gone, -1 no ahi.device */
 int  Sys_AhiModePick(void *win, void *screen, unsigned long *id);   /* AHI's mode requester: 1 picked, 0 cancelled, -1 no ahi.device */
@@ -126,7 +127,7 @@ struct SysMenu {
 #endif
 	/* AmiC64 (15 Dec 2026) */
 	int truedrive;           /* Drive 8: 0 virtual (KERNAL traps, quick), 1 true 1541, 2 automatic (the default) */
-	int sidq;                /* SID quality: 0 high (reSID at 2x, the default), 1 fast reSID, 2 FastSID */
+	int sidq;                /* SID quality: 0 high (reSID at 2x, the default), 1 fast reSID, 2 FastSID, 3 exact (reSID on Emu68's PPC) */
 	int sidchip;             /* SID chip: 0 6581, 1 8580 */
 	int paula14;             /* Paula 14-bit (4 channels), the default */
 	int drivelight;          /* AmiC64: the drive 8 / tape light in the picture's corner (on by default) */

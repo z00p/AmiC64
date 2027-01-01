@@ -1,0 +1,2 @@
+/* ppcsid: reSID only prints with this, and never here */
+namespace std { struct ppcsid_o {}; static ppcsid_o cout; static const int endl = 0; template <class T> static inline ppcsid_o &operator<<(ppcsid_o &o, const T &) { return o; } }

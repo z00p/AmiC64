@@ -75,7 +75,16 @@ static char state_game[64] = "BASIC";        /* the game the save states are for
 
 static const int vice_models[SYS_MODELS] = { C64MODEL_C64_PAL, C64MODEL_C64C_PAL, C64MODEL_C64_NTSC, C64MODEL_C64C_NTSC };
 static const char *const model_words[SYS_MODELS] = { "c64", "c64c", "c64ntsc", "c64cntsc" };
-static const char *const sidq_words[3] = { "high", "fast", "fastsid" };
+static const char *const sidq_words[4] = { "high", "fast", "fastsid", "exact" };
+#ifdef AMIC64_PPC
+extern void amic64_ppc_hook(void);
+extern int amic64_ppc_there(void);
+int Sys_ExactSid(void) { return amic64_ppc_there(); }
+#else
+int Sys_ExactSid(void) { return 0; }
+#endif
+/* resid2x_engine.c's mode for a SID quality; exact without a PPC is high */
+static int sid2x_of(int q) { return q == 0 ? 4 : q == 3 ? Sys_ExactSid() ? 5 : 4 : 0; }
 static const char *const palette_words[4] = { "vice", "colodore", "pepto", "frodo" };
 static const char *const agapos_words[3] = { "widest", "right", "centred" };
 
@@ -195,7 +204,7 @@ static int setting(struct SysMenu *m, const char *name, const char *v)
         while (k < i && k < 16384) k *= 2;
         m->reu = i <= 0 ? 0 : k;
     }
-    else if (word_is(name, "sid")) { if ((i = word_of(v, sidq_words, 3)) >= 0) m->sidq = i; }
+    else if (word_is(name, "sid")) { if ((i = word_of(v, sidq_words, 4)) >= 0) m->sidq = i; }
     else if (word_is(name, "sidchip")) m->sidchip = atoi(v) == 8580 || atoi(v) == 1;
     else if (word_is(name, "model")) { if ((i = word_of(v, model_words, SYS_MODELS)) >= 0) m->model = i; }
     else if (word_is(name, "drive")) m->truedrive = word_is(v, "auto") || atoi(v) == 2 ? 2 : word_is(v, "true") || atoi(v) == 1;
@@ -240,7 +249,7 @@ static int save_file(const struct SysMenu *m, const char *name, const char *what
     if (f == NULL) return 0;
     fprintf(f, "; AmiC64 %s\n", what);
     fprintf(f, "model=%s\nsid=%s\nsidchip=%d\ndrive=%s\ndiskwrite=%d\n", model_words[m->model >= 0 && m->model < SYS_MODELS ? m->model : 0],
-            sidq_words[m->sidq >= 0 && m->sidq <= 2 ? m->sidq : 0], m->sidchip ? 8580 : 6581, m->truedrive == 2 ? "auto" : m->truedrive ? "true" : "virtual", m->diskwrite);
+            sidq_words[m->sidq >= 0 && m->sidq <= 3 ? m->sidq : 0], m->sidchip ? 8580 : 6581, m->truedrive == 2 ? "auto" : m->truedrive ? "true" : "virtual", m->diskwrite);
     fprintf(f, "sound=%d\ntone=%s\nlouder=%d\npaula14=%d\nsoundout=%s\n", m->sound, Sys_ToneWords[m->tone >= 0 && m->tone <= 2 ? m->tone : 0], m->loud,
             m->paula14, m->ahiout ? "ahi" : "paula");
     if (m->ahimode) fprintf(f, "ahimode=$%08lX\n", m->ahimode); else fprintf(f, "ahimode=auto\n");
@@ -557,7 +566,7 @@ static void apply_settings(void)
 
     if (m->sidq != applied_sidq) {
         int old_engine = applied_sidq == 2 ? 0 : 1;
-        amic64_sid2x = m->sidq == 0 ? 4 : 0;
+        amic64_sid2x = sid2x_of(m->sidq);
         if (applied_sidq >= 0 && engine == old_engine) {
             resources_set_int("SidEngine", !engine);   /* the same engine: opened again for the new rate */
         }
@@ -1354,7 +1363,11 @@ int amic64_ui_start(int argc, char **argv, char **av, int n, int *rc)
         av[n++] = "1541";
         Sys_Log("start: drive 8 is a 1541 (no 1541-II ROM)");
     }
-    amic64_sid2x = amic64_menu.sidq == 0 ? 4 : 0;
+#ifdef AMIC64_PPC
+    amic64_ppc_hook();                       /* before VICE opens the SID */
+#endif
+    amic64_sid2x = sid2x_of(amic64_menu.sidq);
+    if (amic64_menu.sidq == 3 && !Sys_ExactSid()) Sys_Log("sid: exact needs Emu68's PowerPC, none here: high");
     {
         const char *e = getenv("AMIC64_SID2X");   /* test switch, still wins */
         if (e != NULL && *e) amic64_sid2x = atoi(e);

@@ -1,0 +1,5 @@
+/* ppcsid: reSID names these in a debug routine nothing calls */
+namespace std {
+struct ios { enum { out = 1, binary = 2 }; };
+struct ofstream { void open(const char *, int) {} void put(int) {} };
+}

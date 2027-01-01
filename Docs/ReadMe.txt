@@ -1,5 +1,5 @@
-AmiC64 for Amiga 1.4 (31.12.2026)
-=================================
+AmiC64 for Amiga 2.0 Preview (1.1.2027)
+=======================================
 Commodore 64 emulator for AGA and RTG Amigas, built on VICE 3.10.
 VICE (c) the VICE team; Amiga version by z00p. GPL-2.0 (see COPYING).
 It needs a PiStorm with Emu68, or WinUAE with its JIT: a real 68060 is
@@ -243,11 +243,17 @@ Key map
 
 Sound
   SID quality: High (reSID at twice the rate, the default) sounds closest to
-  a real SID; Fast and FastSID use less of the CPU. SID chip: 6581 (the
-  C64's, which most games were written for) or 8580 (the C64C's). Paula
-  14-bit uses all four Paula channels for much less hiss. Sound tone: Bright,
-  Soft or Warm (like an A1200's filter). Louder doubles the level (+6 dB); it's
-  on unless you untick it.
+  a real SID; Fast and FastSID use less of the CPU.
+  Exact (PowerPC), new in 2.0, works out every cycle of the SID. That's too
+  much for the 68k, so it runs on Emu68's PowerPC while the 68k runs the rest
+  of the C64. The difference from High is small. It needs Emu68 26 with its
+  PowerPC turned on (the line dtoverlay=ppc in config.txt on the PiStorm's SD
+  card) and about 23 MB more fast RAM. Without a PowerPC you can't pick it.
+  If the PowerPC stops answering, AmiC64 carries on with High.
+  SID chip: 6581 (the C64's, which most games were written for) or 8580 (the
+  C64C's). Paula 14-bit uses all four Paula channels for much less hiss.
+  Sound tone: Bright, Soft or Warm (like an A1200's filter). Louder doubles
+  the level (+6 dB); it's on unless you untick it.
   AHI: Sound Output > AHI sends the sound through AHI instead of Paula, for
   example to the PiStorm's HDMI. On the AGA screen you'll only hear it if the
   AGA picture goes out over the PiStorm's HDMI too; AmiC64 warns about that.
@@ -302,6 +308,10 @@ Licence
   GPL-2.0, as VICE (see COPYING). The source is on GitHub (z00p/AmiC64).
 
 History
+  2.0 Preview (1.1.2027)  New SID quality: Exact (PowerPC), under Sound. The
+                         SID is worked out cycle by cycle on Emu68's
+                         PowerPC, alongside the 68k. High is still the
+                         default, and nothing else has changed since 1.4.
   1.4 (31.12.2026)  Quicker with the True 1541, also when Automatic brings
                          it in: Lykia takes about a quarter less work a
                          frame than on 1.3, and its slow moments while it
