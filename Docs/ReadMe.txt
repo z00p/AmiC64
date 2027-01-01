@@ -1,5 +1,5 @@
-AmiC64 for Amiga 2.0 Preview 3 (1.1.2027)
-=========================================
+AmiC64 for Amiga 2.0 (1.1.2027)
+===============================
 Commodore 64 emulator for AGA and RTG Amigas, built on VICE 3.10.
 VICE (c) the VICE team; Amiga version by z00p. GPL-2.0 (see COPYING).
 It needs a PiStorm with Emu68, or WinUAE with its JIT: a real 68060 is
@@ -320,22 +320,18 @@ Licence
   GPL-2.0, as VICE (see COPYING). The source is on GitHub (z00p/AmiC64).
 
 History
-  2.0 Preview 3 (1.1.2027)
-                         High, the normal SID quality, runs on Emu68's
-                         PowerPC by itself when it can. It sounds the same
-                         and leaves the 68k less to do. RTG: the picture is
-                         timed to the screen again with VideoCore.card 2.0
-                         (1.4 and the first two Previews could tear with
-                         it). A tape put in while a game runs gets PLAY
-                         pressed.
-  2.0 Preview 2 (1.1.2027)
+  2.0 (1.1.2027)  The SID can run on Emu68's PowerPC, alongside the 68k.
+                         With the PowerPC turned on, High moves there by
+                         itself: it sounds the same, and the 68k has less to
+                         do. Exact (PowerPC) is a new SID quality that works
+                         out every cycle of the SID. High is still the
+                         default.
                          Drive sound (Sound menu): hear the 1541's motor and
                          head while the true 1541 works. It's off until you
-                         tick it. Louder is louder: +8 dB, it was +6.
-  2.0 Preview (1.1.2027)  New SID quality: Exact (PowerPC), under Sound. The
-                         SID is worked out cycle by cycle on Emu68's
-                         PowerPC, alongside the 68k. High is still the
-                         default, and nothing else has changed since 1.4.
+                         tick it. Louder is now +8 dB instead of +6.
+                         A tape put in while a game runs gets PLAY pressed.
+                         Fixed: with VideoCore.card 2.0 the RTG picture
+                         wasn't timed to the screen, so it could tear.
   1.4 (31.12.2026)  Quicker with the True 1541, also when Automatic brings
                          it in: Lykia takes about a quarter less work a
                          frame than on 1.3, and its slow moments while it

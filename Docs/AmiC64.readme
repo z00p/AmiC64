@@ -2,7 +2,7 @@ Short:        C64 emulator (VICE) for PiStorm/Emu68
 Author:       the VICE team, krabobmkd (KVICE), z00p
 Uploader:     z00p
 Type:         misc/emu
-Version:      1.4
+Version:      2.0
 Architecture: m68k-amigaos >= 3.1.0
 Requires:     PiStorm with Emu68 (a 68060 is too slow), AGA or RTG, C64 ROMs
 Distribution: Aminet
@@ -20,6 +20,25 @@ Highlights
 - Easy to use: a proper menu, settings per game, save states, CD32 and
   USB pads, and fast tape and disk loading so you're not left waiting.
 - Full speed on a PiStorm A1200, on AGA or RTG.
+- Uses Emu68's PowerPC, if it's turned on, to run the SID alongside the 68k.
+
+New in 2.0
+----------
+- The SID can run on Emu68's PowerPC while the 68k runs the rest of the C64.
+  It needs Emu68 26 with its PowerPC turned on (the line dtoverlay=ppc in
+  config.txt on the PiStorm's SD card). Without it, everything runs on the
+  68k as before.
+- High, the normal SID quality, moves to the PowerPC by itself if 64 MB of
+  fast RAM is free. It sounds the same, and the 68k has about a tenth less
+  to do in IK+.
+- Exact (PowerPC) is a new SID quality that works out every cycle of the
+  SID. The difference from High is small. Pick it under SID in the menu.
+- Drive sound: hear the 1541's motor and head while a game loads with the
+  True 1541. It's under Sound and off until you tick it.
+- Louder is now +8 dB instead of +6. It's on by default.
+- A tape put in while a game is running gets PLAY pressed for you.
+- Fixed: with VideoCore.card 2.0, the PiStorm's newer graphics driver, the
+  RTG picture wasn't timed to the screen, so scrolling could tear.
 
 New in 1.4
 ----------
@@ -53,67 +72,7 @@ New in 1.3
   for up to half a minute.
 - Fixed: on AGA, the edge of messages and the drive light was cut off.
 
-New in 1.2.4
-------------
-- Better controls on AGA: if one frame ran late, the picture could stay up
-  to a frame behind the joystick until you opened the menu. Now it catches
-  up after about a second. In Bounder that's about 15 ms sooner on average.
-- Quicker sound, and it sounds just the same: 2 to 17% less work a frame,
-  over three games timed on a PiStorm A1200 (RTG, High quality).
-
-New in 1.2.3
-------------
-- Better SID sound: High quality has its treble back, with fewer false
-  tones in bright tunes.
-- Notes start, rise and fade when they should. Some used to come in at the
-  wrong moment, in IK+ and Skate or Die most of all.
-- Fixed: with the 8580, notes could go missing or stay silent after
-  fast-forward or a fast load.
-- Fixed: loading a save state could start a held note again or leave it
-  stuck.
-- Fixed: programs that read voice 3's envelope (ENV3) always got the same
-  value.
-
-New in 1.2.2
-------------
-- The first full release.
-- Quicker: about 20% less work a frame on average, over five games timed
-  on a PiStorm A1200 (RTG).
-- The joystick answers sooner, by 10 ms or more on average.
-- Fixed: with the True 1541, what a game saved to disk after you loaded
-  a save state was lost.
-- A disk that can't be written to is now reported, and you can try again.
-- Fixed: ejecting a cartridge took the RAM expansion out too, and with a
-  cartridge and a disk in, a second Power ON started the disk.
-- The picture keeps moving during fast-forward.
-
-New in 1.2.1 beta
------------------
-- Quicker True 1541: .g64 disks gain the most. Bounder now loads at full
-  speed most of the time on a PiStorm A1200.
-- 1351 mouse: any USB or Amiga mouse as a Commodore 1351, for GEOS and
-  paint programs (Controls > Mouse).
-- Fixed: some interrupts were noticed slightly late. Times of Lore on
-  disk, Miner 2049'er, Blackwyche and a few others now run as in VICE.
-- Fixed: a Mouse setting picked just before Power ON went back to the
-  saved one for a new game.
-- Much rarer: AmiC64 missing the RTG screen's refresh at Power ON, which
-  could make the picture tear.
-- Less work a frame for the sound, cartridges and keyboard.
-
-New in 1.2 beta
----------------
-- Fast tape: tapes load flat out while the tape plays, then drop back
-  to normal speed with sound. Two to five times a real datasette on a
-  PiStorm: Last Ninja 2 in about 2 minutes rather than 6 and a half.
-- Fast first load: with the True 1541 and a .d64, the game's first file
-  comes in at once, then the True 1541 takes over for the game's own
-  loader. A minute or two off many disk games.
-- Palettes: Colodore (the new default), Pepto or VICE.
-- Mouse as paddles: a USB mouse or one in Amiga port 1 turns the C64's
-  paddle, for Arkanoid and the like.
-- Six fixes from VICE after 3.10: CIA timers and TOD clock, and the
-  1541's VIA.
+Older changes are in ReadMe.txt.
 
 What's in it
 ------------
@@ -123,7 +82,7 @@ What's in it
 - Disks (.d64, .g64), tapes (.tap, .t64), cartridges (.crt) and programs
   (.prg), also in .zip files. Multi-disk games and two-sided tapes swap
   with Amiga+F5/F6.
-- reSID sound (High quality at twice the rate, or Fast), 6581 or 8580,
+- reSID sound (High, Fast, or Exact on the PowerPC), 6581 or 8580,
   Paula 8-bit or 14-bit, or AHI.
 - AGA with the C64's whole border; RTG on an 8-bit screen with seven
   scanline settings. On RTG at 1080p or 720p the menu opens big.
@@ -148,6 +107,10 @@ the files, their names and checksums.
 
 Known issues
 ------------
+- PowerPC: only tested on a CM4 at 2 GHz. With Exact a slower Pi may not
+  keep up: if the sound breaks up, go back to High.
+- Exact: NTSC and AHI sound have only had short tests.
+- Exact: a game can hitch for a moment in its first second or so.
 - True 1541: most disks load at or close to full speed on a PiStorm
   A1200, but the hardest copy protection (V-MAX) is still a bit slow.
 - Very rarely the picture and sound stop for a few seconds, then
