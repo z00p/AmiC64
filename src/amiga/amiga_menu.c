@@ -83,7 +83,7 @@ enum { M_NONE, M_LOADCART, M_LOADA, M_LOADB, M_EJECTALL, M_KEYS, M_SHOT, M_SAVE,
        M_AUTOVIDEO, M_GB64,   /* AmiC64: Options > PAL/NTSC from GameBase64, Import GameBase64... */
        M_REU0, M_REU1, M_REU2,   /* AmiC64: Options > RAM expansion: none, 512 KB, 16 MB */
 #ifndef NO_USBPADS
-       M_USBPADS,    /* USB pads: lowlevel ports 2-3 (2.1.1) */
+       M_USB0, M_USB1, M_USB2,   /* USB pads: SYS_USBPADS_* (AmiC64 2.1) */
 #endif
 #ifndef NO_RTGMODE
        M_RTGMODESUB, M_RTGPICK, M_RTGAUTO,   /* Display > RTG mode: Pick mode... / Automatic (29 Nov 2026, issue #2) */
@@ -271,7 +271,10 @@ static struct NewMenu nm[] = {
 	{ NM_SUB, (STRPTR)"Normal joystick / 2-button pad", NULL, CHECKIT, X(1), (APTR)M_P2_1 },
 	{ NM_SUB, (STRPTR)"CD32 pad", NULL, CHECKIT, X(2), (APTR)M_P2_2 },
 	{ NM_SUB, (STRPTR)"KTRL CD32+ (try if buttons flicker)", NULL, CHECKIT, X(3), (APTR)M_P2_3 },
-	{ NM_ITEM, (STRPTR)"USB pads (lowlevel ports 2-3)", NULL, CHECKIT | MENUTOGGLE, 0, (APTR)M_USBPADS },
+	{ NM_ITEM, (STRPTR)"USB pads", NULL, 0, 0, NULL },
+	{ NM_SUB, (STRPTR)"Xbox and PlayStation (unipad.class)", NULL, CHECKIT, X(0), (APTR)M_USB0 },
+	{ NM_SUB, (STRPTR)"The same, and lowlevel ports 2 and 3", NULL, CHECKIT, X(1), (APTR)M_USB1 },
+	{ NM_SUB, (STRPTR)"Off", NULL, CHECKIT, X(2), (APTR)M_USB2 },
 	{ NM_ITEM, NM_BARLABEL, NULL, 0, 0, NULL },
 	{ NM_ITEM, (STRPTR)"Key map", NULL, 0, 0, (APTR)M_KEYMAPSUB },   /* sub-items: the presets, added by build_menu_table */
 	{ NM_ITEM, (STRPTR)"Edit key map...", (STRPTR)"E", 0, 0, (APTR)M_KEYEDIT },
@@ -888,6 +891,9 @@ static void set_checks(struct SysMenu *m)
 	             M_PAL0 + (m->palette > 0 && m->palette <= 3 ? m->palette : 0),
 	             M_AGAPOS0 + (m->agapos > 0 && m->agapos <= 2 ? m->agapos : 0),
 	             M_MOUSE0 + (m->paddles > 0 && m->paddles <= 2 ? m->paddles : 0)
+#ifndef NO_USBPADS
+	             , M_USB0 + (m->usbpads > 0 && m->usbpads <= 2 ? m->usbpads : 0)
+#endif
 #ifndef NO_PAD2
 	             , M_P2_0 + PAD2_IX(m)
 #endif
@@ -920,9 +926,6 @@ static void set_checks(struct SysMenu *m)
 #ifdef SOUNDMENU
 		if (id == M_OUTPAULA) want = !(m->ahiout && Sys_AhiAllowed());   /* below a 68040 Paula plays, whatever is saved */
 		if (id == M_OUTAHI) want = m->ahiout && Sys_AhiAllowed();
-#endif
-#ifndef NO_USBPADS
-		if (id == M_USBPADS) want = m->usbpads ? 1 : 0;
 #endif
 		if (want) nmx[i].nm_Flags |= CHECKED; else nmx[i].nm_Flags &= ~CHECKED;
 	}
@@ -1122,7 +1125,7 @@ static int open_menu(struct SysMenu *m)
 #ifdef AMIC64_TESTNAME   /* a test build says which one it is (cmake -DAMIC64_TESTNAME=name) */
 	sprintf(wintitle, "AmiC64 2.0 test build " AMIC64_TESTNAME " - VICE 3.10 - built %.17s", Sys_Built);
 #else
-	sprintf(wintitle, "AmiC64 2.0 - core: VICE 3.10 - built %.11s", Sys_Built);
+	sprintf(wintitle, "AmiC64 2.1 Preview - core: VICE 3.10 - built %.11s", Sys_Built);
 #endif
 	}
 #ifndef NO_BIGMENU
@@ -1472,8 +1475,9 @@ static int menu_pick(struct SysMenu *m, struct MenuItem *item)
 		status(checked ? "HDMI sound: on the RTG screen, through AHI and emu68hdmi.audio." : "HDMI sound off: Paula.");
 		break;
 #ifndef NO_USBPADS
-	case M_USBPADS: m->usbpads = checked;
-		status(checked ? "USB pads on: lowlevel.library ports 2-3 join the joystick." : "USB pads off: only the pad in port 2.");
+	case M_USB0: case M_USB1: case M_USB2: m->usbpads = id - M_USB0;
+		Sys_UsbPads = m->usbpads;           /* so the line says what is connected */
+		status(m->usbpads == SYS_USBPADS_OFF ? "USB pads off." : Sys_UniPadText());
 		break;
 #endif
 	case M_LOUD: m->loud = checked;

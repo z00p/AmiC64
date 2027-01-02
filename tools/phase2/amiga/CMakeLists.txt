@@ -269,14 +269,14 @@ set(AL ${AMIC64_SRC_DIR}/amiga)
 # at every build. In amiga_menu.c it was the day that file last changed ("built Dec 20" on 23 Dec 2026)
 file(WRITE ${CMAKE_BINARY_DIR}/app/built.c "const char Sys_Built[] = __DATE__ \" \" __TIME__;\n")
 add_custom_target(built_now COMMAND ${CMAKE_COMMAND} -E touch ${CMAKE_BINARY_DIR}/app/built.c)
-add_library(amigalayer STATIC ${CMAKE_BINARY_DIR}/app/built.c ${AL}/amiga_sys.c ${AL}/amiga_audio.c ${AL}/amiga_audrec.c ${AL}/amiga_joy.c ${AL}/screenshot.c
+add_library(amigalayer STATIC ${CMAKE_BINARY_DIR}/app/built.c ${AL}/amiga_sys.c ${AL}/amiga_audio.c ${AL}/amiga_audrec.c ${AL}/amiga_joy.c ${AL}/amiga_unipad.c ${AL}/screenshot.c
 	${AL}/amiga_menu.c ${AL}/amiga_bigmenu.c ${AL}/amiga_bigdata.c ${AL}/amiga_logo.c ${AL}/amiga_wb.c ${AL}/amiga_keymap.c ${AL}/keymaplogic.c
 	${AL}/rtgfw/src/rtgfw.c ${AL}/rtgfw/src/rtg_conv.c ${AL}/rtgfw/src/rtg_mode.c)
 add_dependencies(amigalayer built_now)
 target_include_directories(amigalayer PRIVATE ${AL} ${AL}/rtgfw/src ${AL}/rtgfw/include)
 target_compile_definitions(amigalayer PRIVATE SOUNDMENU)
 target_compile_options(amigalayer PRIVATE ${CPUOPT} -O2 -fomit-frame-pointer -fcommon -w)
-set_source_files_properties(${AL}/amiga_sys.c ${AL}/amiga_audio.c ${AL}/amiga_audrec.c ${AL}/amiga_joy.c ${AL}/screenshot.c
+set_source_files_properties(${AL}/amiga_sys.c ${AL}/amiga_audio.c ${AL}/amiga_audrec.c ${AL}/amiga_joy.c ${AL}/amiga_unipad.c ${AL}/screenshot.c
 	${AL}/amiga_menu.c ${AL}/amiga_bigmenu.c ${AL}/amiga_bigdata.c ${AL}/amiga_logo.c ${AL}/amiga_wb.c ${AL}/amiga_keymap.c ${AL}/keymaplogic.c
 	PROPERTIES COMPILE_OPTIONS "-std=gnu89")
 set_source_files_properties(${AL}/rtgfw/src/rtgfw.c ${AL}/rtgfw/src/rtg_conv.c ${AL}/rtgfw/src/rtg_mode.c

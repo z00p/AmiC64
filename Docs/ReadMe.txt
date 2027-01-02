@@ -1,5 +1,5 @@
-AmiC64 for Amiga 2.0 (1.1.2027)
-===============================
+AmiC64 for Amiga 2.1 Preview (2.1.2027)
+=======================================
 Commodore 64 emulator for AGA and RTG Amigas, built on VICE 3.10.
 VICE (c) the VICE team; Amiga version by z00p. GPL-2.0 (see COPYING).
 It needs a PiStorm with Emu68, or WinUAE with its JIT: a real 68060 is
@@ -231,6 +231,18 @@ Joystick and pads
   games jump with up. With this on, a pad's second button is up as well (on
   a CD32 pad blue, yellow or green). Save for game keeps it for just that
   game.
+  USB pads (Controls): Xbox and PlayStation pads work through Lemaru's
+  unipad.class, a USB driver you install yourself. It needs Poseidon 6.0 to
+  6.2, or Neptune 6.3 or later, and is at
+  https://github.com/LemaruX/unipad.class. Its guide says which pads it knows
+  and how to set it up. Once it's running there's nothing to set in AmiC64.
+  Pads from other makers need to be in their Xbox (XInput) mode.
+  The first pad joins the joystick in Amiga port 2, and a second pad is the
+  other player. Use the d-pad or the left stick. A (cross on a PlayStation
+  pad) is fire, and B, X and Y are the second button. To see which pads
+  AmiC64 has found, pick Xbox and PlayStation under USB pads: the menu's
+  bottom line names them. Other USB pads may work with "The same, and
+  lowlevel ports 2 and 3", if their driver puts them there.
   Keyboard as joystick plays without a pad (cursor keys or the numeric pad).
   Mouse (Controls): any mouse, a USB one or one in Amiga port 1, goes in the
   C64's port 1 (port 2 with the ports swapped), which is then not a
@@ -299,6 +311,10 @@ Known issues
                 notes what was going on.
   RTG           Now and then the picture may tear. Press Help, then
                 Continue: AmiC64 measures the screen again.
+  USB pads      New in this Preview. Tried so far on an A1200 with Neptune
+                6.5, on the RTG screen: a wired Xbox 360 pad and an 8BitDo
+                Pro 2 in Xbox mode. PlayStation pads, two pads at once, USB
+                hubs and the AGA screen haven't been tried with real pads.
   Disks         .nib disk images aren't supported (VICE can't read them);
                 convert them to .g64 first.
   Network       Starting AmiC64 straight from a network share (SMB) once
@@ -311,7 +327,9 @@ Credits
   KVICE       krabobmkd: the Amiga build of VICE that AmiC64 starts from
   AmiDog      the original Amiga port of VICE
   Amiga side  display, sound, menu and pads from Arnold for Amiga (z00p);
-              CD32 pad reading the FAmiga way (Afrotechmods)
+              CD32 pad reading the FAmiga way (Afrotechmods); the
+              Xbox and PlayStation pads' interface is from Lemaru's
+              unipad.class (MPL 2.0)
   rtgfw       the RTG display framework (MIT, see LICENSE-rtgfw)
   Palettes    Colodore and Pepto by Philip "Pepto" Timmermann, Frodo's by
               Christian Bauer
@@ -320,6 +338,9 @@ Licence
   GPL-2.0, as VICE (see COPYING). The source is on GitHub (z00p/AmiC64).
 
 History
+  2.1 Preview (2.1.2027)  Xbox and PlayStation pads on USB, through Lemaru's
+                         unipad.class. It's on by default, and does nothing
+                         until the class is running.
   2.0 (1.1.2027)  The SID can run on Emu68's PowerPC, alongside the 68k.
                          With the PowerPC turned on, High moves there by
                          itself: it sounds the same, and the 68k has less to

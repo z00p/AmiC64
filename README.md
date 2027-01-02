@@ -2,7 +2,8 @@
 
 A Commodore 64 emulator for AGA and RTG Amigas: VICE 3.10's x64, by way of krabobmkd's
 [KVICE](https://github.com/krabobmkd/KVICE), with an Amiga front end (menu, AGA and RTG screens,
-Paula or AHI sound, joystick and CD32 pads). GPL-2.0.
+Paula or AHI sound, joysticks and CD32 pads, and in the 2.1 Preview Xbox and PlayStation pads on USB).
+GPL-2.0.
 
 **It needs a PiStorm with Emu68** (or WinUAE with its JIT). A real 68060 is too slow.
 
@@ -76,6 +77,10 @@ Without an Emu68 PowerPC, AmiC64 runs as before and everything stays on the 68k.
   `tools/phase2/zip_test.sh`).
 - `src/amiga`: the Amiga layer (display, sound, menu, pads), from Arnold for Amiga. See
   `src/amiga/SOURCE.txt`.
+- `src/amiga/amiga_unipad.c`: Xbox and PlayStation pads on USB, read from the pad list that Lemaru's
+  [unipad.class](https://github.com/LemaruX/unipad.class) keeps in memory. `src/amiga/unipad/unipad.h` is that
+  class's own header (MPL-2.0). `tools/unipad` tests the pad rules on a PC, and has a made-up pad for testing on
+  an Amiga without one.
 - `tools/phase2/amiga`: the CMake build for the Amiga.
 - `tools/phase2`: reSID at twice the rate (`resid2x_*`) and the shared reSID patches.
 - `tools/phase2/fast1541.py`, `fastcia.py`, `vicdiv.py`, `keyscan.py`, `cartfast.py`: build-time
@@ -130,5 +135,6 @@ get the plain build.
 
 VICE: the VICE team, with reSID by Dag Lem. KVICE: krabobmkd. The first Amiga VICE: AmiDog. The
 Amiga layer: Arnold for Amiga, with CD32 pad reading the FAmiga way (Afrotechmods). rtgfw: MIT
-(`src/amiga/rtgfw`). Palettes: Colodore and Pepto by Philip "Pepto" Timmermann, Frodo's by Christian Bauer.
+(`src/amiga/rtgfw`). Xbox and PlayStation pads: the interface is from Lemaru's unipad.class (MPL-2.0).
+Palettes: Colodore and Pepto by Philip "Pepto" Timmermann, Frodo's by Christian Bauer.
 Drive recordings: Kajtar Zsolt, from VICE.

@@ -308,15 +308,19 @@ unsigned Sys_ReadJoystick(void)
 	if (!Sys_JoyPortOnly && !p1first) Sys_Pad2Bits = Sys_Pad2Type > SYS_PAD2_NONE ? read_port1() : 0;
 #endif
 #ifndef NO_USBPADS
-	if (LowLevelBase && !Sys_JoyPortOnly && Sys_UsbPads) {
+	Sys_UniPadRead();                   /* also at the read again: it's only a copy from memory */
+	if (Sys_UsbPads != SYS_USBPADS_LL) ll_bits = 0;
+	if (LowLevelBase && !Sys_JoyPortOnly && Sys_UsbPads == SYS_USBPADS_LL) {
 #else
 	if (LowLevelBase && !Sys_JoyPortOnly) {
 #endif
 		unsigned long ll0 = Sys_Micros();
 		unsigned ll = 0;
 		for (port = 2; port < 4; port++) {
-			ULONG v = ReadJoyPort(port);
-			ULONG type = v & JP_TYPE_MASK;
+			ULONG v, type;
+			if (Sys_UniPorts & (1u << port)) continue;   /* that pad comes straight from unipad.class */
+			v = ReadJoyPort(port);
+			type = v & JP_TYPE_MASK;
 			if (v != joy_last_raw[port]) joy_last_raw[port] = v;
 			if (type != JP_TYPE_GAMECTLR && type != JP_TYPE_JOYSTK) continue;
 			if (v & JPF_JOY_UP) ll |= SYS_JOY_UP;
@@ -330,5 +334,8 @@ unsigned Sys_ReadJoystick(void)
 		Sys_Perf.jr_ll_sum += Sys_Micros() - ll0;
 		Sys_Perf.jr_ll_n++;
 	}
+#ifndef NO_USBPADS
+	m |= Sys_UniBits[0];
+#endif
 	return m | ll_bits;
 }

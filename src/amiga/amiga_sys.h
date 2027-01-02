@@ -121,7 +121,7 @@ struct SysMenu {
 	char state_label[4][40]; /* the host's labels for the slots ("Slot 1 (empty)"), shown in the Project menu */
 	int autotape;            /* Auto-start tapes (1.5): Power ON / Reset types the load command and presses a key at "Press PLAY" */
 #ifndef NO_USBPADS
-	int usbpads;             /* USB pads (2.1.1): lowlevel.library ports 2-3 OR'd into the joystick; off by default */
+	int usbpads;             /* USB pads: SYS_USBPADS_* (AmiC64 2.1; 0 and 1 were off and on) */
 #endif
 #ifndef NO_PAD2
 	int pad2;                /* Pad 2 (30 Nov 2026), Amiga port 1 = CPC joystick 2: SYS_PAD2_* */
@@ -302,6 +302,15 @@ void Sys_LagReread(void);
  * On z00p's A1200 (Poseidon 4.5, a USB mouse only) port 4 answered as a second reader of the
  * joystick port, and a CD32 pad read twice a frame by two readers went wrong. */
 extern int Sys_UsbPads;
+/* AmiC64 2.1 (1 Jan 2027): Xbox and PlayStation pads through unipad.class (amiga_unipad.c). AUTO, the default and
+ * what 0 in an older prefs file now means: they work when the class is there. LL: lowlevel ports 2-3 as well. */
+#define SYS_USBPADS_AUTO 0
+#define SYS_USBPADS_LL   1
+#define SYS_USBPADS_OFF  2
+extern unsigned Sys_UniBits[2];     /* pad 1 (Sys_ReadJoystick has it in) and pad 2, SYS_JOY_* */
+extern unsigned Sys_UniPorts;       /* the lowlevel ports the class feeds */
+void Sys_UniPadRead(void);
+const char *Sys_UniPadText(void);
 #endif
 extern int Sys_JoyPortOnly;         /* Sys_ReadJoystick: port 2 only, the USB pads as at the last full read */
 #ifndef NO_PAD2

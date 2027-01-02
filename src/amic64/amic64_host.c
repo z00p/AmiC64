@@ -794,7 +794,7 @@ static void amic64_read_sticks(void)
     }
     joy = stick_bits(Sys_ReadJoystick() | key_joy);
     {
-        unsigned j1 = amic64_menu.pad2 > SYS_PAD2_NONE ? stick_bits(Sys_Pad2Bits) : 0;
+        unsigned j1 = stick_bits((amic64_menu.pad2 > SYS_PAD2_NONE ? Sys_Pad2Bits : 0) | Sys_UniBits[1]);
         int sw = amic64_menu.swapports;
 
         if (joy != joy_prev) {
@@ -824,7 +824,7 @@ uint8_t __wrap_read_joyport_dig(int port)
         stick_more--;
         stick_last = maincpu_clk;
         Sys_LagReread();
-        Sys_JoyPortOnly = 1;                 /* not the USB pads: 0.4 ms */
+        Sys_JoyPortOnly = 1;                 /* not lowlevel's pads: 0.4 ms */
         amic64_read_sticks();
         Sys_JoyPortOnly = 0;
     }

@@ -74,7 +74,7 @@ static int read_tooltypes(STRPTR name, struct SysStart *st)
 #endif
 #ifndef NO_USBPADS
 	tt = (char *)FindToolType((STRPTR *)dobj->do_ToolTypes, (STRPTR)"USBPADS");
-	if (tt) st->usbpads = (!*tt || atoi(tt)) ? 1 : 0;   /* USBPADS=0|1: lowlevel ports 2-3 (2.1.1; a bare USBPADS means on) */
+	if (tt) { int n = *tt ? atoi(tt) : 1; st->usbpads = n >= 0 && n <= 2 ? n : 0; }   /* USBPADS=0|1|2: SYS_USBPADS_*; a bare USBPADS is 1 */
 #endif
 #ifndef NO_BIGMENU
 	tt = (char *)FindToolType((STRPTR *)dobj->do_ToolTypes, (STRPTR)"BIGMENU");

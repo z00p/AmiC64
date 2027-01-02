@@ -221,7 +221,7 @@ static int setting(struct SysMenu *m, const char *name, const char *v)
     else if (word_is(name, "paddles")) { int p = atoi(v); m->paddles = p >= 0 && p <= 2 ? p : 1; }   /* 2: a 1351 mouse */
     else if (word_is(name, "pad")) { i = atoi(v); if (i >= 0 && i <= 2) m->pad = i; }
     else if (word_is(name, "pad2")) { if ((i = Sys_ParsePad2(v)) >= 0) m->pad2 = i; }
-    else if (word_is(name, "usbpads")) m->usbpads = atoi(v) != 0;
+    else if (word_is(name, "usbpads")) { i = atoi(v); if (i >= 0 && i <= 2) m->usbpads = i; }
     else if (word_is(name, "video")) { if ((i = Sys_ParseVideo(v)) >= 0) m->video = i; }
     else if (word_is(name, "scanlines")) { if ((i = Sys_ParseScan(v)) >= 0) m->scan = i; }
     else if (word_is(name, "soundout")) m->ahiout = word_is(v, "ahi");
