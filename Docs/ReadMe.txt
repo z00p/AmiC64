@@ -1,5 +1,5 @@
-AmiC64 for Amiga 2.1 Preview (2.1.2027)
-=======================================
+AmiC64 for Amiga 2.1 (2.1.2027)
+===============================
 Commodore 64 emulator for AGA and RTG Amigas, built on VICE 3.10.
 VICE (c) the VICE team; Amiga version by z00p. GPL-2.0 (see COPYING).
 It needs a PiStorm with Emu68, or WinUAE with its JIT: a real 68060 is
@@ -311,10 +311,9 @@ Known issues
                 notes what was going on.
   RTG           Now and then the picture may tear. Press Help, then
                 Continue: AmiC64 measures the screen again.
-  USB pads      New in this Preview. Tried so far on an A1200 with Neptune
-                6.5, on the RTG screen: a wired Xbox 360 pad and an 8BitDo
-                Pro 2 in Xbox mode. PlayStation pads, two pads at once, USB
-                hubs and the AGA screen haven't been tried with real pads.
+  USB pads      Known to work: a wired Xbox 360 pad, an 8BitDo Pro 2 in Xbox
+                mode and a DualShock 3, one pad or two. We haven't tried USB
+                hubs, newer PlayStation pads, or real pads on the AGA screen.
   Disks         .nib disk images aren't supported (VICE can't read them);
                 convert them to .g64 first.
   Network       Starting AmiC64 straight from a network share (SMB) once
@@ -338,9 +337,10 @@ Licence
   GPL-2.0, as VICE (see COPYING). The source is on GitHub (z00p/AmiC64).
 
 History
-  2.1 Preview (2.1.2027)  Xbox and PlayStation pads on USB, through Lemaru's
+  2.1 (2.1.2027)  Xbox and PlayStation pads on USB, through Lemaru's
                          unipad.class. It's on by default, and does nothing
-                         until the class is running.
+                         until the class is running. The Unzipped drawer has
+                         an icon.
   2.0 (1.1.2027)  The SID can run on Emu68's PowerPC, alongside the 68k.
                          With the PowerPC turned on, High moves there by
                          itself: it sounds the same, and the 68k has less to

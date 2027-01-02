@@ -29,7 +29,7 @@
 #include <stdarg.h>
 
 unsigned long __stack = 256 * 1024;   /* libnix: enlarge the stack at start */
-static const char ver[] __attribute__((used)) = "AmiC64 2.1 Preview (VICE 3.10; Amiga layer from Arnold 2.2), GPL-2.0";
+static const char ver[] __attribute__((used)) = "AmiC64 2.1 (VICE 3.10; Amiga layer from Arnold 2.2), GPL-2.0";
 
 /* ---- diagnostic log ----
  * Buffered (15 Dec 2026): with the drawer on the NAS every flushed line was a network write of

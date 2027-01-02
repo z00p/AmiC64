@@ -10,10 +10,11 @@ POS = {                                   # icon -> (x, y), Workbench icon coord
     'AmiC64.info': (59, 15), 'AGA.info': (20, 81), 'RTG.info': (107, 81),
     'DRIVES.info': (293, 4), 'Game Prefs.info': (294, 69), 'C64.info': (293, 129),
     'Saves.info': (202, 163),             # 1.4: the free spot in the bottom row
+    'Unzipped.info': (293, 190),          # 2.1: under C64; the window is 28 taller for it
 }
 TEXT = {'LICENSE-rtgfw.info': (195, 8), 'ROMs.txt.info': (194, 82),   # read off the photo of the snapshot
         'COPYING.info': (26, 153), 'ReadMe.txt.info': (109, 153)}
-WINDOW = (314, 53, 383, 250)             # left, top, width, height of the drawer window
+WINDOW = (314, 53, 383, 278)             # left, top, width, height of the drawer window
 
 
 def put_pos(data, x, y):

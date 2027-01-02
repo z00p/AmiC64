@@ -1125,7 +1125,7 @@ static int open_menu(struct SysMenu *m)
 #ifdef AMIC64_TESTNAME   /* a test build says which one it is (cmake -DAMIC64_TESTNAME=name) */
 	sprintf(wintitle, "AmiC64 2.0 test build " AMIC64_TESTNAME " - VICE 3.10 - built %.17s", Sys_Built);
 #else
-	sprintf(wintitle, "AmiC64 2.1 Preview - core: VICE 3.10 - built %.11s", Sys_Built);
+	sprintf(wintitle, "AmiC64 2.1 - core: VICE 3.10 - built %.11s", Sys_Built);
 #endif
 	}
 #ifndef NO_BIGMENU

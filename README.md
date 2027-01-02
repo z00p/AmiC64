@@ -2,7 +2,7 @@
 
 A Commodore 64 emulator for AGA and RTG Amigas: VICE 3.10's x64, by way of krabobmkd's
 [KVICE](https://github.com/krabobmkd/KVICE), with an Amiga front end (menu, AGA and RTG screens,
-Paula or AHI sound, joysticks and CD32 pads, and in the 2.1 Preview Xbox and PlayStation pads on USB).
+Paula or AHI sound, joysticks, CD32 pads, and Xbox and PlayStation pads on USB).
 GPL-2.0.
 
 **It needs a PiStorm with Emu68** (or WinUAE with its JIT). A real 68060 is too slow.
